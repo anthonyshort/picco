@@ -1,5 +1,11 @@
 # @picco-agent/plugin-github-reviews
 
+## 0.7.0
+
+### Minor Changes
+
+- 578b0d5: Require an application runReview callback for GitHub reviews. Remove the prompt launcher, selected finish tools and workflow holds. Save returned outcomes directly after the application finishes cleanup. Existing configurations must provide runReview; prompt and holdWorkflows are no longer accepted.
+
 ## 0.6.0
 
 ### Minor Changes
