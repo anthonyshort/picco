@@ -49,14 +49,34 @@ afterEach(async () => {
 });
 
 /**
- * Write pi config files to the workspace. models.json is written verbatim — pi resolves `apiKey`
- * itself (env interpolation), exactly as the real runtime does.
+ * Start a fake provider and configure the Pi profile before any worker uses it.
  */
-function writeSessionConfig(cwd: string, models: Record<string, unknown>, agentDir: string): void {
+async function startModelFixture(
+  agentDir: string,
+  script: ModelScript,
+  apiKeyEnv?: string,
+): Promise<FakeModelServer> {
+  const server = await startFakeModel(script);
+  cleanups.push(() => server.close());
+  const models = {
+    providers: {
+      fake: {
+        baseUrl: server.url,
+        api: "openai-completions",
+        apiKey: apiKeyEnv ? `$${apiKeyEnv}` : "test-key",
+        models: [{ id: "fake-1" }],
+      },
+    },
+  };
   mkdirSync(agentDir, { recursive: true });
   writeFileSync(path.join(agentDir, "models.json"), JSON.stringify(models, null, 2));
+  return server;
+}
 
-  // Write the bridge extension.
+/**
+ * Install the bridge extension in each worker's workspace.
+ */
+function writeBridgeExtension(cwd: string): void {
   const extDir = path.join(cwd, ".pi", "extensions");
   mkdirSync(extDir, { recursive: true });
   writeFileSync(path.join(extDir, "bridge.js"), readFileSync(bridgeExtensionSource, "utf-8"));
@@ -84,22 +104,23 @@ function buildPiArgs(pi: PiOptions): string[] {
   return args;
 }
 
-async function startWorker(opts: {
-  script: ModelScript;
-  tools?: Tool[];
-  /**
-   * Env var name the fake provider's apiKey references as a "$VAR" in models.json — pi interpolates
-   * it from the forwarded spawn env. A literal test key by default.
-   */
-  apiKeyEnv?: string;
-  env?: Record<string, string>;
-  packages?: string[];
-}): Promise<Harness> {
+async function startWorker(
+  opts: {
+    tools?: Tool[];
+    env?: Record<string, string>;
+    packages?: string[];
+  } & (
+    | { script: ModelScript; apiKeyEnv?: string; profile?: never }
+    | { profile: { agentDir: string; server: FakeModelServer } }
+  ),
+): Promise<Harness> {
   const cwd = mkdtempSync(path.join(os.tmpdir(), "worker-int-"));
   cleanups.push(() => rmSync(cwd, { recursive: true, force: true }));
 
-  const server = await startFakeModel(opts.script);
-  cleanups.push(() => server.close());
+  const agentDir = opts.profile?.agentDir ?? path.join(cwd, ".pi", "agent");
+  const server = opts.profile
+    ? opts.profile.server
+    : await startModelFixture(agentDir, opts.script, opts.apiKeyEnv);
 
   const tools = new Map((opts.tools ?? []).map((t) => [t.name, t]));
   const bridge = new ToolBridge({ tools });
@@ -107,28 +128,7 @@ async function startWorker(opts: {
   cleanups.push(() => bridge.stop());
   const bridgeToken = bridge.issueToken({ source: "test", key: "k" });
 
-  // The resolved pi config, exactly as a SpawnRequest would carry it (the tool
-  // manifest rides SpawnRequest.tools / bridge.json separately, written below).
-  const pi: PiOptions = {
-    model: "fake/fake-1",
-    instructions: "You are a test agent.",
-    packages: opts.packages,
-    models: {
-      providers: {
-        fake: {
-          baseUrl: server.url,
-          api: "openai-completions",
-          // A "$ENV" ref pi interpolates from the forwarded spawn env, or a literal by default.
-          apiKey: opts.apiKeyEnv ? `$${opts.apiKeyEnv}` : "test-key",
-          models: [{ id: "fake-1" }],
-        },
-      },
-    },
-  };
-
-  // Write config files and bridge extension.
-  const agentDir = opts.env?.PI_CODING_AGENT_DIR ?? path.join(cwd, ".pi", "agent");
-  writeSessionConfig(cwd, pi.models as Record<string, unknown>, agentDir);
+  writeBridgeExtension(cwd);
 
   // Write bridge.json so the bridge extension can read its config.
   const bridgeDir = path.join(cwd, ".picco");
@@ -145,7 +145,11 @@ async function startWorker(opts: {
   );
 
   // Build CLI args.
-  const argv = buildPiArgs(pi);
+  const argv = buildPiArgs({
+    model: "fake/fake-1",
+    instructions: "You are a test agent.",
+    packages: opts.packages,
+  });
 
   const child = spawn("pi", argv, {
     cwd,
@@ -222,12 +226,17 @@ describe("worker integration", () => {
   });
 
   test("workers sharing a Pi profile keep separate bridge connections and transcripts", async () => {
-    const profile = mkdtempSync(path.join(os.tmpdir(), "shared-pi-"));
-    cleanups.push(() => rmSync(profile, { recursive: true, force: true }));
+    const agentDir = mkdtempSync(path.join(os.tmpdir(), "shared-pi-"));
+    cleanups.push(() => rmSync(agentDir, { recursive: true, force: true }));
+    const server = await startModelFixture(agentDir, (params) =>
+      params.messages.some((message) => message.role === "tool")
+        ? [{ text: lastToolText(params) }]
+        : [{ toolCall: { name: "worker_identity", args: {} } }],
+    );
     const workers: Harness[] = [];
     for (const identity of ["left", "right"]) {
       const worker = await startWorker({
-        env: { PI_CODING_AGENT_DIR: profile },
+        profile: { agentDir, server },
         tools: [
           tool({
             name: "worker_identity",
@@ -236,10 +245,6 @@ describe("worker integration", () => {
             execute: () => identity,
           }),
         ],
-        script: (params) =>
-          params.messages.some((message) => message.role === "tool")
-            ? [{ text: lastToolText(params) }]
-            : [{ toolCall: { name: "worker_identity", args: {} } }],
       });
       expect(await worker.rpc.stats()).toBe(0);
       workers.push(worker);
@@ -252,7 +257,7 @@ describe("worker integration", () => {
       expect((await readdir(worker.cwd)).some((file) => file.endsWith(".jsonl"))).toBe(true);
       expect(await readdir(path.join(worker.cwd, ".picco"))).toContain("bridge.json");
     }
-    expect(await readdir(profile)).not.toContain("bridge.json");
+    expect(await readdir(agentDir)).not.toContain("bridge.json");
   });
 
   test("a throwing host tool surfaces as a model-visible error result", async () => {
