@@ -57,6 +57,39 @@ describe.skipIf(!sandboxAvailable)("bwrap().exec (real bwrap)", () => {
     }
   });
 
+  test("keeps temporary files in each caller's working directory after exit", async () => {
+    const root = makeWorkspaceRoot();
+    const directories = [path.join(root, "first"), path.join(root, "second")];
+    const workingDirectoryRuntime = bwrap({ tmpDir: "cwd" });
+    // This filesystem probe does not need distribution-specific OpenSSL settings.
+    const command = `OPENSSL_CONF=/dev/null node --input-type=module -e '
+      import { writeFileSync } from "node:fs";
+      import { tmpdir } from "node:os";
+      import path from "node:path";
+      const file = path.join(tmpdir(), "probe.txt");
+      writeFileSync(file, "saved");
+      process.stdout.write(file);
+    '`;
+    try {
+      for (const cwd of directories) mkdirSync(cwd);
+      const files = await Promise.all(
+        directories.map((cwd) =>
+          workingDirectoryRuntime.exec({
+            cwd,
+            command,
+            timeoutMs: 15_000,
+          }),
+        ),
+      );
+      for (const [index, file] of files.entries()) {
+        expect(path.dirname(file)).toBe(directories[index]);
+        expect(readFileSync(file, "utf8")).toBe("saved");
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test("rejects with stderr when the command fails", async () => {
     const cwd = makeWorkspaceRoot();
     try {
