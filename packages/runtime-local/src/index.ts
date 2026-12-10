@@ -56,6 +56,7 @@ export function local(options: LocalOptions = {}): Runtime {
     },
 
     async spawn(spec: SpawnRequest): Promise<RuntimeProcess> {
+      if (spec.mounts?.length) throw new Error("The local runtime does not support session mounts");
       // Write pi's config files to the workspace before spawning.
       if (options.agentDir) {
         for (const relative of [
@@ -155,9 +156,14 @@ export function writeSessionConfig(spec: SpawnRequest, dir: string, sharedProfil
   // The connection belongs to the session, independently of Pi configuration.
   if (spec.bridge.token) {
     const bridgeDir = path.join(spec.cwd, ".picco");
+    const bridgeFile = path.join(bridgeDir, "bridge.json");
+    for (const file of [bridgeDir, bridgeFile]) {
+      if (lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink())
+        throw new Error(`Generated bridge configuration must not be a symlink: ${file}`);
+    }
     mkdirSync(bridgeDir, { recursive: true, mode: 0o700 });
     writeFileSync(
-      path.join(bridgeDir, "bridge.json"),
+      bridgeFile,
       JSON.stringify(
         { url: spec.bridge.url, token: spec.bridge.token, tools: spec.tools ?? [] },
         null,

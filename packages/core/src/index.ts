@@ -27,6 +27,7 @@ export type {
   Session,
   SessionIdentity,
   SessionInfo,
+  SessionMount,
   SessionOptions,
   SessionRef,
   Sessions,

@@ -7,7 +7,7 @@ import { FakeRuntime } from "../testing/index.js";
 import { createAgentPaths } from "../utils/agent-paths.js";
 import { parseDuration, SessionManager, type SessionManagerOptions } from "./manager.js";
 import type { TurnEvent } from "./turn.js";
-import type { PiOptions, SessionIdentity } from "../types.js";
+import type { PiOptions, SessionIdentity, SessionMount } from "../types.js";
 import type { ExecutionHold } from "./work.js";
 
 let workspace: string;
@@ -243,6 +243,46 @@ describe("SessionManager", () => {
     // No setupSession → an empty resolved pi config and a blank bridge.
     expect(spec.pi).toEqual({});
     expect(spec.bridge).toEqual({ url: "" });
+  });
+
+  test("mount grants are isolated across sessions and ephemeral respawns", async () => {
+    const runtime = new FakeRuntime();
+    const mgr = manager(runtime);
+    const sessions = mgr.namespace("host");
+    const cwd = path.join(workspace, "conversation");
+    const mount = { source: "/repo/first", mode: "rw" } satisfies SessionMount;
+    const first = sessions.run("work", "first", {
+      session: { cwd, ephemeral: true, mounts: [mount] },
+    });
+    mount.source = "/repo/changed";
+    await first;
+    await sessions.run("another", "second");
+    await sessions.run("work", "resume", {
+      session: { cwd, ephemeral: true, mounts: [mount] },
+    });
+    await mgr.runOnce("host", "one shot", { mounts: [{ source: "/repo/one-shot", mode: "ro" }] });
+    expect(runtime.spawns.map(({ spec }) => spec.mounts)).toEqual([
+      [{ source: "/repo/first", mode: "rw" }],
+      undefined,
+      [{ source: "/repo/changed", mode: "rw" }],
+      [{ source: "/repo/one-shot", mode: "ro" }],
+    ]);
+    expect(runtime.spawns[2]?.spec.cwd).toBe(cwd);
+    expect(runtime.spawns[2]?.spec.resume).toBe(true);
+  });
+
+  test("a live worker accepts the same mounts and rejects an explicit change", async () => {
+    const runtime = new FakeRuntime();
+    const sessions = manager(runtime).namespace("host");
+    const mounts: SessionMount[] = [{ source: "/repo", mode: "ro" }];
+    const session = await sessions.open("work", { mounts });
+    await session.run("first");
+    await sessions.run("work", "second", { session: { mounts: [...mounts] } });
+    await expect(sessions.run("work", "third", { session: { mounts: [] } })).rejects.toThrow(
+      "Cannot change mounts on a live session",
+    );
+    expect(runtime.spawns).toHaveLength(1);
+    expect(runtime.spawns[0]?.process.prompts).toEqual(["first", "second"]);
   });
 
   test("the spawn spec carries the resolved pi and bridge; the token rides env, never pi", async () => {
