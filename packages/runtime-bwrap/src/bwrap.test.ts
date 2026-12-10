@@ -82,6 +82,27 @@ describe("buildSpawnEnv", () => {
     expect("TEST_UNSET" in env).toBe(false);
   });
 
+  it("defaults TMPDIR to the working directory when configured", () => {
+    expect(buildSpawnEnv({}, cwd)).not.toHaveProperty("TMPDIR");
+    expect(buildSpawnEnv({ tmpDir: "cwd" }, cwd).TMPDIR).toBe(cwd);
+    const other = "/workspace/sessions/telegram/43";
+    expect(buildSpawnEnv({ tmpDir: "cwd" }, other).TMPDIR).toBe(other);
+  });
+
+  it("lets forwarded TMPDIR and per-spawn values override the runtime default", () => {
+    const previous = process.env.TMPDIR;
+    process.env.TMPDIR = "/forwarded";
+    try {
+      expect(buildSpawnEnv({ tmpDir: "cwd" }, cwd).TMPDIR).toBe(cwd);
+      const options = { tmpDir: "cwd" as const, env: ["TMPDIR"] };
+      expect(buildSpawnEnv(options, cwd).TMPDIR).toBe("/forwarded");
+      expect(buildSpawnEnv(options, cwd, { TMPDIR: "/explicit" }).TMPDIR).toBe("/explicit");
+    } finally {
+      if (previous === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = previous;
+    }
+  });
+
   it("per-spawn vars win over forwarded and default vars", () => {
     process.env.TEST_FORWARDED = "host";
     const env = buildSpawnEnv({ env: ["TEST_FORWARDED"] }, cwd, {

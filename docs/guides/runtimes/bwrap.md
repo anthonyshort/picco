@@ -53,6 +53,19 @@ runtime: bwrap({
 Forwarded values are visible to every session. Model provider credentials must reach Pi; credentials
 used only by host-side tools should remain in the host.
 
+## Keep temporary files in the workspace
+
+Use `tmpDir: "cwd"` when a tool writes scratch files that the host or a later turn needs to read:
+
+```ts
+runtime: bwrap({ tmpDir: "cwd" });
+```
+
+Picco defaults `TMPDIR` to the working directory for both Pi sessions and shell commands.
+Forwarding a host `TMPDIR` overrides that default. A session can override either value through its
+explicit environment. The sandbox keeps its private `/tmp`. Files written to the working directory
+remain available for as long as the host keeps that directory.
+
 ## Add filesystem access
 
 Use mounts for reference data, extension state, or other deliberate host access:

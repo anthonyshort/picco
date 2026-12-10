@@ -68,6 +68,10 @@ export interface BwrapOptions {
    */
   env?: string[];
   /**
+   * Default TMPDIR to the worker or command's working directory.
+   */
+  tmpDir?: "cwd";
+  /**
    * Extra mounts (host path = sandbox path unless `target` says otherwise). Strings mount
    * read-write; pass { source, mode: "ro" } for read-only (e.g. a workspace layout's extra
    * node_modules trees).
@@ -244,6 +248,7 @@ export function buildSpawnEnv(
   const env: Record<string, string> = {
     PATH: options.path ?? DEFAULT_PATH,
     HOME: cwd,
+    ...(options.tmpDir === "cwd" ? { TMPDIR: cwd } : {}),
     PI_CODING_AGENT_DIR: options.agentDir ?? path.join(cwd, ".pi", "agent"),
     GIT_CONFIG_GLOBAL: `${HOME}/.gitconfig`,
     // Headless sessions have no terminal: a git credential prompt would
