@@ -4,7 +4,13 @@ import os from "node:os";
 import path from "node:path";
 import { Readable, Writable } from "node:stream";
 import { promisify } from "node:util";
-import type { Runtime, RuntimeExecOptions, RuntimeProcess, SpawnRequest } from "@picco-agent/core";
+import type {
+  Runtime,
+  RuntimeExecOptions,
+  RuntimeProcess,
+  SessionMount,
+  SpawnRequest,
+} from "@picco-agent/core";
 
 const execFileAsync = promisify(execFile);
 
@@ -50,18 +56,7 @@ function findOnHostPath(bin: string): string | undefined {
 /**
  * A mount entry: a bare string is mounted read-write (host path = sandbox path).
  */
-export type MountEntry =
-  | string
-  | {
-      source: string;
-      /**
-       * Sandbox path to mount at (default: same as source). A leading `~/` resolves against the
-       * session cwd — the sandbox's HOME — so a repo directory can appear where an extension looks
-       * for it (e.g. mount `./agents` at `~/.pi/agents`).
-       */
-      target?: string;
-      mode: "ro" | "rw";
-    };
+export type MountEntry = string | SessionMount;
 
 export interface BwrapOptions {
   /**
@@ -83,8 +78,6 @@ export interface BwrapOptions {
    */
   path?: string;
 }
-
-type NormalizedMount = { source: string; target?: string; mode: "ro" | "rw" };
 
 /**
  * The bubblewrap Runtime (see the file header for what it isolates).
@@ -147,7 +140,7 @@ export function bwrap(options: BwrapOptions = {}): Runtime {
 /**
  * Normalize MountEntry[] to the shape buildBwrapArgs takes.
  */
-function normalizeMounts(mounts: MountEntry[] = []): NormalizedMount[] {
+function normalizeMounts(mounts: MountEntry[] = []): SessionMount[] {
   return mounts.map((m) => (typeof m === "string" ? { source: m, mode: "rw" as const } : m));
 }
 
@@ -202,9 +195,14 @@ export function writeSessionConfig(spec: SpawnRequest, dir: string, sharedProfil
   // The connection belongs to the session, independently of Pi configuration.
   if (spec.bridge.token) {
     const bridgeDir = path.join(spec.cwd, ".picco");
+    const bridgeFile = path.join(bridgeDir, "bridge.json");
+    for (const file of [bridgeDir, bridgeFile]) {
+      if (lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink())
+        throw new Error(`Generated bridge configuration must not be a symlink: ${file}`);
+    }
     mkdirSync(bridgeDir, { recursive: true, mode: 0o700 });
     writeFileSync(
-      path.join(bridgeDir, "bridge.json"),
+      bridgeFile,
       JSON.stringify(
         { url: spec.bridge.url, token: spec.bridge.token, tools: spec.tools ?? [] },
         null,
@@ -219,7 +217,7 @@ export function writeSessionConfig(spec: SpawnRequest, dir: string, sharedProfil
  * Resolve where a mount lands in the sandbox: absent target → the source path; `~` or `~/...` →
  * under the session cwd (the sandbox's HOME).
  */
-function resolveMountTarget(cwd: string, mount: NormalizedMount): string {
+function resolveMountTarget(cwd: string, mount: SessionMount): string {
   const { source, target } = mount;
   if (!target) return source;
   if (target === "~") return cwd;
@@ -273,7 +271,7 @@ export function buildSpawnEnv(
  * Secrets are deliberately kept out of these args (argv is world-readable via /proc): the
  * environment goes on the spawn call instead — bwrap forwards its own environment to the child.
  */
-export function buildBwrapArgs(cwd: string, mounts: NormalizedMount[] = []): string[] {
+export function buildBwrapArgs(cwd: string, mounts: SessionMount[] = []): string[] {
   const mountArgs = mounts.flatMap((mount) => [
     mount.mode === "ro" ? "--ro-bind" : "--bind",
     mount.source,
@@ -386,12 +384,10 @@ export function buildSessionArgs(options: BwrapOptions, spec: SpawnRequest): str
   const extensions = (spec.pi.extensions ?? []).filter((p) => existsSync(p));
 
   // Mounted read-only so pi can read them at their host paths inside the sandbox.
-  const resourceMounts: NormalizedMount[] = [...skills, ...prompts, ...extensions].map(
-    (source) => ({
-      source,
-      mode: "ro" as const,
-    }),
-  );
+  const resourceMounts: SessionMount[] = [...skills, ...prompts, ...extensions].map((source) => ({
+    source,
+    mode: "ro" as const,
+  }));
 
   for (const mount of [...mounts, ...resourceMounts]) {
     const target = resolveMountTarget(spec.cwd, mount);
@@ -409,9 +405,25 @@ export function buildSessionArgs(options: BwrapOptions, spec: SpawnRequest): str
     }
   }
 
+  const reserved = [
+    ...protectedPaths,
+    ...[...mounts, ...resourceMounts].map((mount) => resolveMountTarget(spec.cwd, mount)),
+  ];
+  const sessionMounts = spec.mounts ?? [];
+  for (const mount of sessionMounts) {
+    if (mount.mode !== "ro" && mount.mode !== "rw")
+      throw new Error("Session mount mode must be ro or rw");
+    const target = resolveMountTarget(spec.cwd, mount);
+    if (!path.isAbsolute(mount.source) || !path.isAbsolute(target))
+      throw new Error("Session mount sources and targets must resolve to absolute paths");
+    if (reserved.some((other) => containsPath(target, other) || containsPath(other, target)))
+      throw new Error(`Session mount target ${target} overlaps an existing or protected mount`);
+    reserved.push(target);
+  }
+
   if (options.agentDir) mounts.unshift({ source: options.agentDir, mode: "rw" });
 
-  const args = buildBwrapArgs(spec.cwd, [...mounts, ...resourceMounts]);
+  const args = buildBwrapArgs(spec.cwd, [...mounts, ...sessionMounts, ...resourceMounts]);
 
   // Build pi --mode rpc CLI args.
   args.push("pi", "--mode", "rpc");
@@ -514,4 +526,12 @@ function wrapChild(child: ReturnType<typeof spawn>): RuntimeProcess {
       clearTimeout(timer);
     },
   };
+}
+
+/**
+ * Check whether a path names a directory itself or anything below it.
+ */
+function containsPath(directory: string, candidate: string): boolean {
+  const relative = path.relative(directory, candidate);
+  return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }

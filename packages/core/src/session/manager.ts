@@ -10,6 +10,7 @@ import {
 } from "./execution.js";
 import type { ReloadOperation } from "./reload.js";
 import { mkdir } from "node:fs/promises";
+import { isDeepStrictEqual } from "node:util";
 import { RpcSession } from "./rpc.js";
 import { silentLogger } from "../utils/logger.js";
 import { generateSessionId } from "../utils/agent-paths.js";
@@ -25,6 +26,7 @@ import type {
   Session,
   SessionIdentity,
   SessionInfo,
+  SessionMount,
   SessionOptions,
   SessionRef,
   Sessions,
@@ -161,6 +163,7 @@ export interface SessionManagerOptions {
 interface LiveSession {
   rpc: RpcSession;
   cwd: string;
+  mounts?: readonly SessionMount[];
   startedAt: Date;
   lastActiveAt: Date;
   turns: number;
@@ -283,6 +286,7 @@ export class SessionManager {
     const slot = this.slot(source, key);
     const execution = this.createExecution(slot);
     const { controller } = execution;
+    const mounts = copyMounts(opts?.session?.mounts);
     void this.enqueue(slot, async () => {
       if (opts?.user) slot.currentUser = opts.user;
       slot.ephemeral ??= opts?.session?.ephemeral ?? false;
@@ -290,7 +294,7 @@ export class SessionManager {
         execution,
         slot,
         async () => {
-          const live = await this.ensureLive(slot, opts?.session);
+          const live = await this.ensureLive(slot, { ...opts?.session, mounts });
           live.lastActiveAt = new Date();
           const result = await this.driveTurn(execution, live.rpc, prompt, opts?.timeoutMs);
           live.turns++;
@@ -309,7 +313,8 @@ export class SessionManager {
    */
   async open(source: string, key: string, opts?: SessionOptions): Promise<Session> {
     const slot = this.slot(source, key);
-    await this.enqueue(slot, () => this.ensureLive(slot, opts));
+    const mounts = copyMounts(opts?.mounts);
+    await this.enqueue(slot, () => this.ensureLive(slot, { ...opts, mounts }));
     return this.handle(slot);
   }
 
@@ -386,6 +391,7 @@ export class SessionManager {
     slot.ephemeral = true;
     const execution = this.createExecution(slot);
     const { controller } = execution;
+    const mounts = copyMounts(opts.mounts);
     void (async () => {
       try {
         await this.acquireRunSlot(execution.abort.signal);
@@ -410,6 +416,7 @@ export class SessionManager {
               pi: opts.pi,
               env: opts.env,
               tools: opts.tools,
+              mounts,
             });
             return this.driveTurn(execution, live.rpc, prompt, opts.timeoutMs);
           },
@@ -795,7 +802,12 @@ export class SessionManager {
       this.logger.error("session process died, respawning", slot.ref);
       slot.live = null;
     }
-    if (slot.live) return slot.live;
+    const mounts = opts?.mounts;
+    if (slot.live) {
+      if (mounts && !isDeepStrictEqual(mounts, slot.live.mounts ?? []))
+        throw new Error("Cannot change mounts on a live session");
+      return slot.live;
+    }
     const signal = slot.active?.abort.signal;
     const generation = slot.generation;
     const check = () => {
@@ -817,12 +829,14 @@ export class SessionManager {
         pi: opts?.pi,
         env: opts?.env,
         tools: opts?.tools,
+        mounts,
         resume,
         check,
         onSpawn: (spawnedRpc) => {
           slot.live = {
             rpc: spawnedRpc,
             cwd,
+            mounts,
             startedAt: new Date(),
             lastActiveAt: new Date(),
             turns: 0,
@@ -830,7 +844,7 @@ export class SessionManager {
         },
       });
       check();
-      slot.live = { rpc, cwd, startedAt: new Date(), lastActiveAt: new Date(), turns: 0 };
+      slot.live = { rpc, cwd, mounts, startedAt: new Date(), lastActiveAt: new Date(), turns: 0 };
       return slot.live;
     } catch (err) {
       this.opts.revokeSession?.(slot.ref);
@@ -852,6 +866,7 @@ export class SessionManager {
     pi?: Partial<PiOptions>;
     env?: Record<string, string>;
     tools?: Tool[];
+    mounts?: readonly SessionMount[];
     resume?: boolean;
     check: () => void;
     onSpawn: (rpc: RpcSession) => void;
@@ -884,6 +899,7 @@ export class SessionManager {
       env: setup?.env ?? { ...this.opts.env, ...info.env },
       pi: setup?.pi ?? {},
       tools: setup?.tools,
+      ...(info.mounts?.length ? { mounts: info.mounts } : {}),
       resume: info.resume,
       bridge: { url: this.opts.bridge?.url ?? "", token: setup?.bridgeToken },
     };
@@ -973,6 +989,17 @@ export class SessionManager {
         });
     }
   }
+}
+
+/**
+ * Snapshot host mount grants before a turn enters the session queue.
+ */
+function copyMounts(mounts?: readonly SessionMount[]): readonly SessionMount[] | undefined {
+  return mounts?.map(({ source, target, mode }) => ({
+    source,
+    mode,
+    ...(target === undefined ? {} : { target }),
+  }));
 }
 
 /**

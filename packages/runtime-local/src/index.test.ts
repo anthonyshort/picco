@@ -80,6 +80,21 @@ describe("local().exec", () => {
   });
 });
 
+describe("local().spawn", () => {
+  it("rejects session mounts before attempting to launch Pi", async () => {
+    await expect(
+      local().spawn({
+        ref: { source: "test", key: "mounts" },
+        cwd: tmp(),
+        env: {},
+        pi: {},
+        bridge: { url: "" },
+        mounts: [{ source: "/repo", mode: "ro" }],
+      }),
+    ).rejects.toThrow("does not support session mounts");
+  });
+});
+
 describe("buildLocalEnv", () => {
   afterEach(() => {
     delete process.env.TEST_LEAK;
@@ -138,6 +153,23 @@ describe("writeSessionConfig", () => {
       return false;
     }
   }
+
+  it.each([".picco", ".picco/bridge.json"])(
+    "rejects a symbolic link at %s when resuming in the same directory",
+    (entry) => {
+      const root = tmp();
+      const existing = path.join(root, "existing");
+      mkdirSync(existing);
+      const marker = path.join(existing, "bridge.json");
+      writeFileSync(marker, "preserve");
+      if (entry.endsWith("bridge.json")) mkdirSync(path.join(root, ".picco"));
+      symlinkSync(entry === ".picco" ? existing : marker, path.join(root, entry));
+      expect(() =>
+        writeSessionConfig(makeSpec({ cwd: root }), path.join(root, ".pi", "agent")),
+      ).toThrow("Generated bridge configuration must not be a symlink");
+      expect(readFileSync(marker, "utf8")).toBe("preserve");
+    },
+  );
 
   it.each([".", "settings.json", "mcp.json"])(
     "rejects generated configuration symlink %s before changing shared files",

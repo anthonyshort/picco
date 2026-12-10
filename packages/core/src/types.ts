@@ -43,6 +43,18 @@ export interface Logger {
 // Runtime
 
 /**
+ * An extra host path to expose in one session sandbox.
+ */
+export interface SessionMount {
+  readonly source: string;
+  /**
+   * Absolute sandbox path or a path relative to its home using `~/`. Defaults to the source path.
+   */
+  readonly target?: string;
+  readonly mode: "ro" | "rw";
+}
+
+/**
  * Everything a runtime needs to start one session process. Carries only data already intended to be
  * session-visible — the bridge token rides `bridge`, per-session env rides `env` (never argv), and
  * connection credentials never appear at all.
@@ -58,6 +70,10 @@ export interface SpawnRequest {
    * the only guarantee — no live sync, no reverse channel.
    */
   cwd: string;
+  /**
+   * Host-selected mounts for this worker. Runtimes that cannot honour them should reject the spawn.
+   */
+  mounts?: readonly SessionMount[];
   /**
    * Host-contributed child environment (per-session env such as a gateway's minted token). The
    * runtime layers its own ambient env on top; the bridge bearer token rides `bridge.token`, not
@@ -178,6 +194,11 @@ export interface SessionOptions {
    * Override the working directory. Default: {dataDir}/{name}/sessions/{source}/{key}.
    */
   cwd?: string;
+
+  /**
+   * Additional mounts when the session worker starts. A live worker's mounts cannot be changed.
+   */
+  mounts?: readonly SessionMount[];
 
   /**
    * Tools served ONLY to this session, in addition to agent-wide tools. Bound at session creation;

@@ -13,6 +13,22 @@ or `"rw"`.
 
 A target beginning with `~/` resolves under the session's `$HOME`.
 
+## Give one session its own workspace
+
+Set mounts on session creation when a sandbox needs access to a conversation's checkout:
+
+```ts
+await agent.sessions.run("project", "Inspect the checkout at /checkout.", {
+  session: {
+    mounts: [{ source: "/srv/work/project", target: "/checkout", mode: "rw" }],
+  },
+});
+```
+
+This mount belongs to the session. The session still keeps its transcript and configuration in its own working directory. With an ephemeral turn, supply the mounts when opening the next worker. For a long-lived session, its mount configuration is fixed when it opens.
+
+Session mounts require the bubblewrap runtime.
+
 ## Share read-only data
 
 ```ts

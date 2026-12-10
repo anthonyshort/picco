@@ -112,6 +112,37 @@ describe("buildSessionArgs", () => {
     };
   }
 
+  it("adds only the current session's mounts, independently of configured mounts", () => {
+    const opts = { mounts: ["/shared"] };
+    const scoped = spec({
+      mounts: [
+        { source: "/host/repo", mode: "rw" },
+        { source: "/host/reference", target: "~/reference", mode: "ro" },
+      ],
+    });
+    const args = buildSessionArgs(opts, scoped);
+    expect(bindFor(args, "/host/repo")).toEqual(["--bind", "/host/repo", "/host/repo"]);
+    expect(bindFor(args, "/host/reference")).toEqual([
+      "--ro-bind",
+      "/host/reference",
+      path.join(scoped.cwd, "reference"),
+    ]);
+    const plain = buildSessionArgs(opts, { ...scoped, mounts: [] });
+    expect(bindFor(plain, "/shared")).toBeDefined();
+    expect(bindFor(plain, "/host/repo")).toBeUndefined();
+    expect(bindFor(plain, "/host/reference")).toBeUndefined();
+  });
+
+  it.each(["~/.picco", "~/.picco/bridge.json", "~/.pi/agent", "/shared", "/shared/child"])(
+    "rejects an extra mount over an existing or protected mount at %s",
+    (target) => {
+      const scoped = spec({ mounts: [{ source: "/workspace", target, mode: "rw" }] });
+      expect(() => buildSessionArgs({ mounts: ["/shared"] }, scoped)).toThrow(
+        "overlaps an existing or protected mount",
+      );
+    },
+  );
+
   it("mounts only the selected shared profile and protects both configuration layers", () => {
     const s = spec();
     const args = buildSessionArgs({ agentDir: "/srv/profile" }, s);
@@ -330,6 +361,23 @@ describe("writeSessionConfig", () => {
       ).toThrow("symlink");
       for (const name of ["settings.json", "mcp.json"])
         expect(readFileSync(path.join(profile, name), "utf8")).toBe("preserve");
+    },
+  );
+
+  it.each([".picco", ".picco/bridge.json"])(
+    "rejects a symbolic link at %s when resuming in the same directory",
+    (entry) => {
+      dir = mkdtempSync(path.join(os.tmpdir(), "bwrap-bridge-"));
+      const existing = path.join(dir, "existing");
+      mkdirSync(existing);
+      const marker = path.join(existing, "bridge.json");
+      writeFileSync(marker, "preserve");
+      if (entry.endsWith("bridge.json")) mkdirSync(path.join(dir, ".picco"));
+      symlinkSync(entry === ".picco" ? existing : marker, path.join(dir, entry));
+      expect(() => writeSessionConfig(specWith(), path.join(dir, ".pi", "agent"))).toThrow(
+        "Generated bridge configuration must not be a symlink",
+      );
+      expect(readFileSync(marker, "utf8")).toBe("preserve");
     },
   );
 
