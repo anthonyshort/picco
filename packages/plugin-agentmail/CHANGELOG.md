@@ -1,5 +1,13 @@
 # @picco-agent/plugin-agentmail
 
+## 0.1.8
+
+### Patch Changes
+
+- Updated dependencies [a963a4d]
+- Updated dependencies [4ae69a8]
+  - @picco-agent/core@0.6.0
+
 ## 0.1.7
 
 ### Patch Changes

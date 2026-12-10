@@ -1,5 +1,12 @@
 # @picco-agent/core
 
+## 0.6.0
+
+### Minor Changes
+
+- a963a4d: Allow a bubblewrap session to mount its own workspace independently of the agent's shared mounts.
+- 4ae69a8: Add typed structured turns that resolve after execution cleanup.
+
 ## 0.5.1
 
 ### Patch Changes
