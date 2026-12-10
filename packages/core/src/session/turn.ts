@@ -34,7 +34,7 @@ export type TurnEvent =
  * (awaitable), carries a live {@link TurnEvent} stream, and is abortable. `events` is safe to ignore
  * and safe to iterate from multiple consumers — each sees the full stream from the start.
  */
-export interface Turn extends Promise<TurnResult> {
+export interface Turn<Result extends TurnResult = TurnResult> extends Promise<Result> {
   /**
    * Available immediately, including while the execution is queued.
    */
@@ -47,8 +47,8 @@ export interface Turn extends Promise<TurnResult> {
  * The driver side of a Turn, held by the runtime: emit events and settle it. Created together with
  * its Turn by {@link createTurn}.
  */
-export interface TurnController {
-  turn: Turn;
+export interface TurnController<Result extends TurnResult = TurnResult> {
+  turn: Turn<Result>;
   /**
    * Emit a live event to every events consumer.
    */
@@ -56,7 +56,7 @@ export interface TurnController {
   /**
    * Resolve the turn. Ends the event stream.
    */
-  resolve(result: TurnResult): void;
+  resolve(result: Result): void;
   /**
    * Reject the turn. Ends the event stream.
    */
@@ -67,11 +67,13 @@ export interface TurnController {
  * Create a Turn plus the controller that drives it. The controller stays with the runtime; the Turn
  * goes to the caller.
  */
-export function createTurn(opts?: { onAbort?: (reason?: string) => void }): TurnController {
+export function createTurn<Result extends TurnResult = TurnResult>(opts?: {
+  onAbort?: (reason?: string) => void;
+}): TurnController<Result> {
   const buffer = new EventBuffer();
-  const { promise, resolve, reject } = Promise.withResolvers<TurnResult>();
+  const { promise, resolve, reject } = Promise.withResolvers<Result>();
 
-  const turn: Turn = Object.assign(promise, {
+  const turn: Turn<Result> = Object.assign(promise, {
     events: { [Symbol.asyncIterator]: () => buffer.iterate() },
     abort: (reason?: string) => opts?.onAbort?.(reason),
   });

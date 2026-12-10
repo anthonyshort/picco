@@ -6,6 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, mkdirSync, writeFileSync
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
+import { z } from "zod";
 import { buildBwrapArgs, bwrap } from "@picco-agent/runtime-bwrap";
 import { createAgent } from "@picco-agent/core";
 import { lastToolText, startFakeModel, type ChatRequest } from "./fake-model.js";
@@ -314,6 +315,93 @@ describe.skipIf(!sandboxAvailable)("bwrap() session resume (real bwrap)", () => 
       await agent.stop();
       await model.close();
       rmSync(workspace, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  test("resumes a typed conversation with only its own workspace mount", async () => {
+    const root = makeWorkspaceRoot();
+    const checkout = path.join(root, "checkout");
+    const cwd = path.join(root, "conversation");
+    mkdirSync(checkout);
+    const Outcome = z.discriminatedUnion("kind", [
+      z.strictObject({ kind: z.literal("ask"), question: z.string() }),
+      z.strictObject({ kind: z.literal("complete"), summary: z.string() }),
+    ]);
+    const model = await startFakeModel((params) => {
+      const user = params.messages.findLastIndex(({ role }) => role === "user");
+      const prompt = JSON.stringify(params.messages[user]?.content);
+      const replies = params.messages.slice(user + 1).filter(({ role }) => role === "tool");
+      const first = prompt.includes("Start the task");
+      const followUp = prompt.includes("Continue the task");
+      if (replies.length === 0) {
+        const command = first
+          ? "printf kept > /checkout/change.txt"
+          : followUp
+            ? "cat /checkout/change.txt"
+            : "test ! -e /checkout/change.txt && printf isolated";
+        return [{ toolCall: { name: "bash", args: { command } } }];
+      }
+      if (replies.length === 1) {
+        if (!first) expect(lastToolText(params)).toContain(followUp ? "kept" : "isolated");
+        const output = first
+          ? { kind: "ask", question: "Keep the change?" }
+          : { kind: "complete", summary: followUp ? "Change retained" : "Workspace isolated" };
+        return [{ toolCall: { name: "structured_output", args: { output } } }];
+      }
+      return [{ text: "Done" }];
+    });
+    const create = () =>
+      createAgent({
+        name: "structured-workspace-int",
+        dataDir: root,
+        runtime: bwrap(),
+        pi: {
+          model: "fake/fake-1",
+          models: {
+            providers: {
+              fake: {
+                baseUrl: model.url,
+                api: "openai-completions",
+                apiKey: "test-key",
+                models: [{ id: "fake-1" }],
+              },
+            },
+          },
+        },
+      });
+    const options = {
+      schema: Outcome,
+      session: { cwd, mounts: [{ source: checkout, target: "/checkout", mode: "rw" as const }] },
+    };
+    let agent = create();
+    try {
+      await agent.start({ handleSignals: false });
+      const first = await agent.sessions.runStructured("work", "Start the task.", options);
+      expect(first.output).toEqual({ kind: "ask", question: "Keep the change?" });
+      expect(agent.sessions.list()).toEqual([]);
+      expect(readFileSync(path.join(checkout, "change.txt"), "utf8")).toBe("kept");
+
+      await agent.stop();
+      agent = create();
+      await agent.start({ handleSignals: false });
+      const next = await agent.sessions.runStructured("work", "Continue the task.", options);
+      expect(next.output).toEqual({ kind: "complete", summary: "Change retained" });
+      expect(
+        model.requests.some(
+          ({ params: { messages } }) =>
+            JSON.stringify(messages).includes("Start the task.") &&
+            JSON.stringify(messages).includes("Continue the task."),
+        ),
+      ).toBe(true);
+
+      const other = await agent.sessions.runStructured("other", "Check isolation.", {
+        schema: Outcome,
+      });
+      expect(other.output).toEqual({ kind: "complete", summary: "Workspace isolated" });
+    } finally {
+      await agent.stop();
+      await model.close();
+      rmSync(root, { recursive: true, force: true });
     }
   }, 60_000);
 

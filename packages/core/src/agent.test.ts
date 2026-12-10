@@ -2,7 +2,7 @@ import { fork } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, expectTypeOf, test, vi } from "vitest";
 import * as z from "zod";
 import { FakeRuntime, type FakeSpawn } from "./testing/index.js";
 import { createAgent } from "./agent.js";
@@ -650,6 +650,152 @@ describe("createAgent", () => {
         gate.resolve("done");
       }
       await turn;
+    });
+
+    describe("structured turns", () => {
+      test("provides the parsed result only after finalisers and ephemeral teardown", async () => {
+        const reply = Promise.withResolvers<string>();
+        const finalising = Promise.withResolvers<void>();
+        const releaseFinaliser = Promise.withResolvers<void>();
+        const schema = z
+          .string()
+          .min(1)
+          .transform((value) => ({ message: value.toLowerCase() }));
+        const { agent, runtime } = agentWith({
+          runtime: new FakeRuntime({ reply: () => reply.promise }),
+          plugins: [
+            {
+              name: "finish",
+              async finaliseExecution({ outcome }) {
+                expect(outcome.status).toBe("success");
+                finalising.resolve();
+                await releaseFinaliser.promise;
+              },
+            },
+          ],
+        });
+        await agent.start({ handleSignals: false });
+
+        const turn = agent.sessions.runStructured("job", "Submit the result", { schema });
+        let resolved = false;
+        void turn.then(
+          () => {
+            resolved = true;
+            return undefined;
+          },
+          () => {},
+        );
+        try {
+          await vi.waitFor(() => expect(runtime.spawns).toHaveLength(1));
+          const [spawn] = runtime.spawns;
+          expect(
+            spawn.spec.tools?.find(({ name }) => name === "structured_output")?.inputSchema,
+          ).toMatchObject({
+            type: "object",
+            properties: { output: { type: "string", minLength: 1 } },
+          });
+          expect(spawn.spec.pi.instructions).toContain("structured_output");
+          const response = await callBridge(bridgeOf(spawn), "structured_output", {
+            output: "READY",
+          });
+          expect(await response.json()).toMatchObject({ isError: false });
+          expect(resolved).toBe(false);
+          reply.resolve("Done");
+          await Promise.race([turn, finalising.promise]);
+          expect(resolved).toBe(false);
+        } finally {
+          reply.resolve("Done");
+          releaseFinaliser.resolve();
+        }
+
+        const result = await turn;
+        expectTypeOf(result.output).toEqualTypeOf<{ message: string }>();
+        expect(result).toMatchObject({ text: "Done", output: { message: "ready" } });
+        expect(runtime.spawns[0]!.process.killed).toBe(true);
+        expect(
+          await (
+            await callBridge(bridgeOf(runtime.spawns[0]!), "structured_output", { output: "late" })
+          ).status,
+        ).toBe(401);
+        const events = [];
+        for await (const { type } of turn.events) events.push(type);
+        expect(events).toContain("turn_end");
+      });
+
+      test.each([
+        { name: "missing", args: [], message: "without a valid structured output" },
+        { name: "invalid", args: [{ output: 2 }], message: "without a valid structured output" },
+        {
+          name: "duplicate",
+          args: [{ output: "first" }, { output: "second" }],
+          message: "more than once",
+        },
+      ])("rejects $name output as an execution failure", async ({ args, message }) => {
+        const reply = Promise.withResolvers<string>();
+        const outcomes: string[] = [];
+        const { agent, runtime } = agentWith({
+          runtime: new FakeRuntime({ reply: () => reply.promise }),
+          plugins: [
+            {
+              name: "finish",
+              finaliseExecution: ({ outcome }) => {
+                outcomes.push(outcome.status);
+              },
+            },
+          ],
+        });
+        await agent.start({ handleSignals: false });
+        const turn = agent.runStructured("Submit the result", { schema: z.string() });
+        try {
+          await vi.waitFor(() => expect(runtime.spawns).toHaveLength(1));
+          const [spawn] = runtime.spawns;
+          for (const input of args) {
+            const response = await callBridge(bridgeOf(spawn), "structured_output", input);
+            const valid = args.length === 2 && input === args[0];
+            expect(await response.json()).toMatchObject({ isError: !valid });
+          }
+        } finally {
+          reply.resolve("Done");
+        }
+
+        await expect(turn).rejects.toThrow(message);
+        expect(outcomes).toEqual(["error"]);
+        expect(runtime.spawns[0]!.process.killed).toBe(true);
+      });
+
+      test("existing persistent sessions remain usable when a structured turn is rejected", async () => {
+        const { agent, runtime } = agentWith({});
+        await agent.start({ handleSignals: false });
+        await agent.sessions.run("chat", "Keep this worker");
+
+        await expect(
+          agent.sessions.runStructured("chat", "Submit a result", { schema: z.string() }),
+        ).rejects.toThrow("require an ephemeral session");
+        expect(runtime.spawns[0]!.process.killed).toBe(false);
+        expect(await agent.sessions.run("chat", "Continue")).toMatchObject({
+          text: "echo: Continue",
+        });
+        expect(runtime.spawns).toHaveLength(1);
+      });
+
+      test("cancels a structured turn after accepting tool output", async () => {
+        const reply = Promise.withResolvers<string>();
+        const { agent, runtime } = agentWith({
+          runtime: new FakeRuntime({ reply: () => reply.promise }),
+        });
+        await agent.start({ handleSignals: false });
+        const turn = agent.runStructured("Submit a result", { schema: z.string() });
+        await vi.waitFor(() => expect(runtime.spawns).toHaveLength(1));
+        const [spawn] = runtime.spawns;
+        const response = await callBridge(bridgeOf(spawn), "structured_output", {
+          output: "do not return",
+        });
+        expect(await response.json()).toMatchObject({ isError: false });
+
+        turn.abort("operator stopped");
+        await expect(turn).rejects.toThrow("operator stopped");
+        expect(spawn.process.killed).toBe(true);
+      });
     });
 
     test("the default reload tool is available without configured tools", async () => {

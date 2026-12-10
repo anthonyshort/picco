@@ -167,6 +167,7 @@ export function createAgent(config: AgentConfig): AgentHandle {
       },
       sessions: createPluginSessions(pluginName),
       run: (prompt, opts) => ensureManager().runOnce(pluginName, prompt, opts),
+      runStructured: (prompt, opts) => ensureManager().runOnceStructured(pluginName, prompt, opts),
       runtime: { exec },
       commands,
       currentUser: (session) => manager?.currentUser(session.source, session.key),
@@ -180,6 +181,7 @@ export function createAgent(config: AgentConfig): AgentHandle {
     const ns = () => ensureManager().namespace(pluginName);
     return {
       run: (key, prompt, opts) => ns().run(key, prompt, opts),
+      runStructured: (key, prompt, opts) => ns().runStructured(key, prompt, opts),
       open: (key, opts) => ns().open(key, opts),
       get: (key) => ns().get(key),
       reset: (key) => ns().reset(key),
@@ -377,6 +379,7 @@ export function createAgent(config: AgentConfig): AgentHandle {
     run(prompt: string, opts?: RunOptions): Turn {
       return ensureManager().runOnce(HOST, prompt, opts);
     },
+    runStructured: (prompt, opts) => ensureManager().runOnceStructured(HOST, prompt, opts),
     sessions: createPluginSessions(HOST),
   };
 }

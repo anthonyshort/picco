@@ -16,6 +16,7 @@ import { silentLogger } from "../utils/logger.js";
 import { generateSessionId } from "../utils/agent-paths.js";
 import type { AgentPaths } from "../utils/agent-paths.js";
 import type { Tool } from "../tools/tool.js";
+import { createStructuredOutput, type StructuredTurnResult } from "./structured-output.js";
 import { createTurn, type Turn, type TurnController, type TurnResult } from "./turn.js";
 import type {
   Logger,
@@ -33,6 +34,8 @@ import type {
   SessionStats,
   SessionToolSpec,
   SpawnRequest,
+  StructuredRunOptions,
+  StructuredSessionRunOptions,
   TurnOptions,
 } from "../types.js";
 
@@ -211,9 +214,9 @@ interface Slot {
 /**
  * One queued or active execution and its cancellation boundary.
  */
-interface ManagedExecution {
+interface ManagedExecution<Result extends TurnResult = TurnResult> {
   ref: ExecutionRef;
-  controller: TurnController;
+  controller: TurnController<Result>;
   abort: AbortController;
   cancelled: Promise<never>;
   cancel(reason: string, code?: "cancelled" | "shutdown"): void;
@@ -264,6 +267,7 @@ export class SessionManager {
   namespace(source: string): Sessions {
     return {
       run: (key, prompt, opts) => this.run(source, key, prompt, opts),
+      runStructured: (key, prompt, opts) => this.runStructured(source, key, prompt, opts),
       open: (key, opts) => this.open(source, key, opts),
       get: (key) => {
         const slot = this.slots.get(fullKey(source, key));
@@ -283,11 +287,52 @@ export class SessionManager {
     prompt: string,
     opts?: TurnOptions & { session?: SessionOptions },
   ): Turn {
+    return this.enqueueTurn(source, key, prompt, (result) => result, opts);
+  }
+
+  /**
+   * Run with one result tool owned by the worker created for this turn.
+   */
+  runStructured<Output>(
+    source: string,
+    key: string,
+    prompt: string,
+    { schema, session, ...opts }: StructuredSessionRunOptions<Output>,
+  ): Turn<StructuredTurnResult<Output>> {
+    const output = createStructuredOutput(schema, session);
+    return this.enqueueTurn(
+      source,
+      key,
+      prompt,
+      output.complete,
+      { ...opts, session: output.session },
+      true,
+    );
+  }
+
+  /**
+   * Run in FIFO order and pass completed model output through the turn's result handler.
+   */
+  private enqueueTurn<Result extends TurnResult>(
+    source: string,
+    key: string,
+    prompt: string,
+    complete: (result: TurnResult) => Result,
+    opts?: TurnOptions & { session?: SessionOptions },
+    structured = false,
+  ): Turn<Result> {
     const slot = this.slot(source, key);
-    const execution = this.createExecution(slot);
+    const execution = this.createExecution<Result>(slot);
     const { controller } = execution;
     const mounts = copyMounts(opts?.session?.mounts);
     void this.enqueue(slot, async () => {
+      if (structured && (slot.ephemeral === false || slot.live)) {
+        this.pendingExecutions.delete(execution);
+        controller.reject(
+          new Error("Structured turns require an ephemeral session without a live worker"),
+        );
+        return;
+      }
       if (opts?.user) slot.currentUser = opts.user;
       slot.ephemeral ??= opts?.session?.ephemeral ?? false;
       await this.execute(
@@ -299,7 +344,7 @@ export class SessionManager {
           const result = await this.driveTurn(execution, live.rpc, prompt, opts?.timeoutMs);
           live.turns++;
           live.lastActiveAt = new Date();
-          return result;
+          return complete(result);
         },
         Boolean(slot.ephemeral),
       );
@@ -381,6 +426,30 @@ export class SessionManager {
    * {dataDir}/{name}/sessions/host/{id}.
    */
   runOnce(source: string, prompt: string, opts: RunOptions = {}): Turn {
+    return this.runOneShot(source, prompt, opts, (result) => result);
+  }
+
+  /**
+   * Run one schema-validated turn in a transient slot.
+   */
+  runOnceStructured<Output>(
+    source: string,
+    prompt: string,
+    { schema, ...opts }: StructuredRunOptions<Output>,
+  ): Turn<StructuredTurnResult<Output>> {
+    const output = createStructuredOutput(schema, opts);
+    return this.runOneShot(source, prompt, { ...opts, ...output.session }, output.complete);
+  }
+
+  /**
+   * Admit and settle a turn in a transient slot.
+   */
+  private runOneShot<Result extends TurnResult>(
+    source: string,
+    prompt: string,
+    opts: RunOptions,
+    complete: (result: TurnResult) => Result,
+  ): Turn<Result> {
     const id = generateSessionId();
     const slot: Slot = {
       ref: { source, key: id },
@@ -389,7 +458,7 @@ export class SessionManager {
       pending: 0,
     };
     slot.ephemeral = true;
-    const execution = this.createExecution(slot);
+    const execution = this.createExecution<Result>(slot);
     const { controller } = execution;
     const mounts = copyMounts(opts.mounts);
     void (async () => {
@@ -418,7 +487,8 @@ export class SessionManager {
               tools: opts.tools,
               mounts,
             });
-            return this.driveTurn(execution, live.rpc, prompt, opts.timeoutMs);
+            const result = await this.driveTurn(execution, live.rpc, prompt, opts.timeoutMs);
+            return complete(result);
           },
           true,
         );
@@ -489,14 +559,14 @@ export class SessionManager {
    * turn. Fire-and-forget callers (cron, tests) must not trip unhandled rejections — failures are
    * logged by the run paths.
    */
-  private createExecution(slot: Slot): ManagedExecution {
+  private createExecution<Result extends TurnResult>(slot: Slot): ManagedExecution<Result> {
     const abort = new AbortController();
     let cancel!: (reason: Error) => void;
     const cancelled = new Promise<never>((_, reject) => {
       cancel = reject;
     });
     cancelled.catch(() => {});
-    const execution: ManagedExecution = {
+    const execution: ManagedExecution<Result> = {
       ref: { id: randomUUID(), session: slot.ref },
       abort,
       cancelled,
@@ -508,7 +578,9 @@ export class SessionManager {
         if (slot.active === execution) slot.live?.rpc.abortTurn();
         cancel(error);
       },
-      controller: createTurn({ onAbort: (reason) => execution.cancel(reason ?? "cancelled") }),
+      controller: createTurn<Result>({
+        onAbort: (reason) => execution.cancel(reason ?? "cancelled"),
+      }),
     };
     Object.defineProperty(execution.controller.turn, "execution", { value: execution.ref });
     execution.controller.turn.catch(() => {});
@@ -535,17 +607,17 @@ export class SessionManager {
   /**
    * Run work and every finaliser before exposing one terminal outcome.
    */
-  private async execute(
-    execution: ManagedExecution,
+  private async execute<Result extends TurnResult>(
+    execution: ManagedExecution<Result>,
     slot: Slot,
-    operation: () => Promise<TurnResult>,
+    operation: () => Promise<Result>,
     close = false,
   ): Promise<void> {
     const executionStartedAt = Date.now();
     slot.active = execution;
     execution.phase = "running";
     this.logger.log("execution started", { ...slot.ref, executionId: execution.ref.id });
-    let result: TurnResult | undefined;
+    let result: Result | undefined;
     let primary: Error | undefined;
     const errors: Error[] = [];
     try {
