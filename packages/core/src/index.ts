@@ -42,6 +42,9 @@ export type {
   RuntimeExecOptions,
   RuntimeProcess,
   SpawnRequest,
+  StructuredTurnResult,
+  StructuredRunOptions,
+  StructuredSessionRunOptions,
 } from "./types.js";
 export { createLogger, silentLogger } from "./utils/logger.js";
 

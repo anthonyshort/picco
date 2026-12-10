@@ -40,67 +40,32 @@ Use ordinary `await` calls for dependent steps. Independent steps can run togeth
 
 ## Capture a structured answer
 
-For a model step that returns data, give that run a scoped tool with its original Zod schema. The tool captures the answer in host memory. Read that value after the entire turn finishes, rather than parsing the final assistant text.
-
-Install `zod` and add the following application function to your project. It receives an already started agent:
+Pass a Zod schema to `agent.runStructured()` when the result becomes input to another step or gets saved by the application. Picco supplies a session tool named `structured_output` and returns the parsed value as `output`.
 
 ```ts
-import { tool, type AgentHandle } from "@picco-agent/core";
 import { z } from "zod";
 
-const AssessmentSchema = z.strictObject({
+const Assessment = z.strictObject({
   summary: z.string().min(1),
   questions: z.array(z.string()).max(10),
 });
 
-async function assessNotes(agent: AgentHandle, notes: string, signal: AbortSignal) {
-  signal.throwIfAborted();
-  let answer: z.infer<typeof AssessmentSchema> | undefined;
-  let duplicate = false;
-  const output = tool({
-    name: "StructuredOutput",
-    description: "Return the assessment once, then finish.",
-    input: AssessmentSchema,
-    execute(value, ctx) {
-      ctx.signal?.throwIfAborted();
-      if (answer !== undefined) {
-        duplicate = true;
-        throw new Error("Assessment was returned more than once");
-      }
-      answer = value;
-      return "Assessment received. Finish now.";
-    },
-  });
-  const turn = agent.run(
-    `Assess these notes. Call StructuredOutput exactly once, then finish.\n${notes}`,
-    { tools: [output], timeoutMs: 120_000 },
-  );
-  const abort = () => turn.abort("Workflow cancelled");
-  signal.addEventListener("abort", abort, { once: true });
-  if (signal.aborted) abort();
-  try {
-    await turn;
-    signal.throwIfAborted();
-    if (duplicate) throw new Error("Assessment was returned more than once");
-    if (answer === undefined) throw new Error("Assessment was not returned");
-    return answer;
-  } finally {
-    signal.removeEventListener("abort", abort);
-  }
-}
+const turn = agent.runStructured("Assess these notes and submit the result.", {
+  schema: Assessment,
+  timeoutMs: 120_000,
+});
+const { output } = await turn;
 ```
 
-Put the assessment schema and function above `agent.start()` in the first example. Replace the contents of its `try` block with:
+The turn accepts exactly one schema-valid result. A missing result, a second valid result, or a failed turn rejects the call. Picco resolves the output after execution finalisers and worker cleanup.
+
+To continue the same conversation across structured turns, use a stable session key. Each structured turn closes its worker and the next turn opens the saved transcript. You can use a different schema on the next turn.
 
 ```ts
-const notes = await readFile("notes.md", "utf8");
-const signal = AbortSignal.timeout(120_000);
-console.log(await assessNotes(agent, notes, signal));
+const { output } = await agent.sessions.runStructured("assessment", "Revisit the open questions.", {
+  schema: Assessment,
+});
 ```
-
-Your workflow can pass the returned object to another stage or save it directly.
-
-Picco validates tool arguments before calling `execute`. The duplicate flag also rejects a second result when the model ignores the tool error. A missing answer or failed turn rejects the step; assistant prose does not count as a result.
 
 ## Keep session ownership with Picco
 
@@ -110,7 +75,7 @@ Within a plugin, use `ctx.run()` for the same one-shot lifecycle. Its session so
 
 ## Await cancellation and cleanup
 
-Connect the workflow’s signal to `turn.abort()`, as above, and still await the turn. Picco waits for the process to stop, running host tool calls and required cleanup hooks before the turn settles. Returning as soon as the result tool runs, or racing the turn against cancellation, can let the workflow finish before that cleanup.
+Connect the workflow’s cancellation signal to `turn.abort()` and await the turn. Picco waits for the process to stop, running host tool calls and required cleanup hooks before the turn settles. Returning as soon as the result tool runs, or racing the turn against cancellation, can let the workflow finish before that cleanup.
 
 Your application also owns any work it starts outside Picco. Cancel it where supported and wait for it to finish before the workflow returns or throws. Use `agent.stop()` when the application shuts down, not after every stage.
 

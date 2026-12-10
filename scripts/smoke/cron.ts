@@ -80,6 +80,7 @@ async function runCronSmoke(): Promise<void> {
               schedule: "0 0 0 1 1 *",
               type: "agent",
               prompt: jobPrompt,
+              model: pi.model,
               timeout: TURN_TIMEOUT_MS / 1_000,
             })}. Wait for its successful result before calling cron_run for ${jobId} exactly once.`;
         const turn = agent.sessions.run("setup", prompt, { timeoutMs: TURN_TIMEOUT_MS });

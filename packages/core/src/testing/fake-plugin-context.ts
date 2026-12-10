@@ -3,7 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { createAgentPaths } from "../utils/agent-paths.js";
 import { silentLogger } from "../utils/logger.js";
-import { createTurn, type Turn, type TurnEvent } from "../session/turn.js";
+import { createStructuredOutput, type StructuredTurnResult } from "../session/structured-output.js";
+import { createTurn, type Turn, type TurnEvent, type TurnResult } from "../session/turn.js";
 import type { Tool } from "../tools/tool.js";
 import type {
   Command,
@@ -18,6 +19,8 @@ import type {
   SessionRef,
   SessionStats,
   Sessions,
+  StructuredRunOptions,
+  StructuredSessionRunOptions,
   TurnOptions,
 } from "../types.js";
 
@@ -28,6 +31,7 @@ interface ScriptedResult {
   text: string;
   events?: TurnEvent[];
   durationMs?: number;
+  output?: unknown;
 }
 
 /**
@@ -48,7 +52,7 @@ export interface FakePluginContextOptions {
    */
   agentName?: string;
   /**
-   * Scripted agent reply. Return a string or `{ text, events?, durationMs? }`.
+   * Scripted agent reply. Include `output` when simulating a structured result.
    */
   reply?: (turn: { key: string | null; prompt: string }) => ScriptedReply | Promise<ScriptedReply>;
   /**
@@ -142,15 +146,16 @@ export function createFakePluginContext(opts: FakePluginContextOptions = {}): Fa
   /**
    * Record the turn and drive it through the scripted reply.
    */
-  function runTurn(
+  function runTurn<Result extends TurnResult>(
     key: string | null,
     prompt: string,
+    complete: (result: TurnResult, scripted: ScriptedResult) => Result,
     state?: FakeSessionState,
     user?: SessionIdentity,
     session?: SessionOptions,
-  ): Turn {
+  ): Turn<Result> {
     turns.push({ source, key, prompt, user, session });
-    const controller = createTurn();
+    const controller = createTurn<Result>();
     controller.turn.catch(() => {});
     (async () => {
       try {
@@ -163,7 +168,9 @@ export function createFakePluginContext(opts: FakePluginContextOptions = {}): Fa
           state.turns++;
           state.lastActiveAt = new Date();
         }
-        controller.resolve({ text: result.text, durationMs: result.durationMs ?? 1 });
+        controller.resolve(
+          complete({ text: result.text, durationMs: result.durationMs ?? 1 }, result),
+        );
       } catch (err) {
         // Scripted failure — mirror the session manager: reject and reset the session.
         if (state) live.delete(state.key);
@@ -207,7 +214,7 @@ export function createFakePluginContext(opts: FakePluginContextOptions = {}): Fa
       key: state.key,
       cwd: state.cwd,
       run: (prompt: string, turnOpts?: TurnOptions) =>
-        runTurn(state.key, prompt, state, turnOpts?.user),
+        runTurn(state.key, prompt, (result) => result, state, turnOpts?.user),
       stats: async (): Promise<SessionStats> => ({
         tokens: state.turns > 0 ? tokens : null,
         turns: state.turns,
@@ -220,9 +227,42 @@ export function createFakePluginContext(opts: FakePluginContextOptions = {}): Fa
     };
   }
 
+  /**
+   * Scripted structured turns can use a reply value or call the recorded output tool.
+   */
+  function runStructuredTurn<Output>(
+    key: string | null,
+    prompt: string,
+    runOpts: StructuredRunOptions<Output> | StructuredSessionRunOptions<Output>,
+    session?: SessionOptions,
+  ): Turn<StructuredTurnResult<Output>> {
+    const output = createStructuredOutput(runOpts.schema, session);
+    bindTools(key, output.session.tools);
+    return runTurn(
+      key,
+      prompt,
+      (result, scripted) =>
+        "output" in scripted
+          ? { ...result, output: runOpts.schema.parse(scripted.output) }
+          : output.complete(result),
+      undefined,
+      runOpts.user,
+      output.session,
+    );
+  }
+
   const sessions: Sessions = {
     run: (key, prompt, runOpts) =>
-      runTurn(key, prompt, ensure(key, runOpts?.session), runOpts?.user, runOpts?.session),
+      runTurn(
+        key,
+        prompt,
+        (result) => result,
+        ensure(key, runOpts?.session),
+        runOpts?.user,
+        runOpts?.session,
+      ),
+    runStructured: (key, prompt, runOpts) =>
+      runStructuredTurn(key, prompt, runOpts, runOpts.session),
     open: async (key, sessionOpts) => handle(ensure(key, sessionOpts)),
     get: (key) => {
       const state = live.get(key);
@@ -250,8 +290,9 @@ export function createFakePluginContext(opts: FakePluginContextOptions = {}): Fa
     sessions,
     run: (prompt: string, runOpts?: RunOptions) => {
       bindTools(null, runOpts?.tools);
-      return runTurn(null, prompt, undefined, runOpts?.user);
+      return runTurn(null, prompt, (result) => result, undefined, runOpts?.user);
     },
+    runStructured: (prompt, runOpts) => runStructuredTurn(null, prompt, runOpts, runOpts),
     runtime: {
       exec: async (command: string, runOpts?: { timeoutMs?: number }) => {
         const call = { command, timeoutMs: runOpts?.timeoutMs };

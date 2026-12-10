@@ -1,3 +1,4 @@
+import type { ZodType } from "zod";
 import type { PrepareExecutionContext, ExecutionObserver } from "./session/work.js";
 import type { ExecutionFinalisation } from "./session/execution.js";
 import type { ReloadOperation } from "./session/reload.js";
@@ -5,9 +6,10 @@ import type { McpServerConfig } from "@earendil-works/pi-coding-agent";
 import type { Tool } from "./tools/tool.js";
 import type { McpServerOptions } from "./tools/mcp-server.js";
 import type { Turn, TurnEvent, TurnResult } from "./session/turn.js";
+import type { StructuredTurnResult } from "./session/structured-output.js";
 
 // Re-export session types so they're available from the main export
-export type { Turn, TurnEvent, TurnResult };
+export type { StructuredTurnResult, Turn, TurnEvent, TurnResult };
 
 /**
  * The valid thinking levels, in ascending order of effort. The single source of truth: the
@@ -251,6 +253,21 @@ export interface TurnOptions {
 export interface RunOptions extends TurnOptions, SessionOptions {}
 
 /**
+ * Options for a schema-validated one-shot turn.
+ */
+export interface StructuredRunOptions<Output> extends RunOptions {
+  schema: ZodType<Output>;
+}
+
+/**
+ * Options for a schema-validated turn in an ephemeral session with a stable key.
+ */
+export interface StructuredSessionRunOptions<Output> extends TurnOptions {
+  schema: ZodType<Output>;
+  session?: SessionOptions & { ephemeral?: true };
+}
+
+/**
  * Session statistics, including token usage, turn count, and timing.
  */
 export interface SessionStats {
@@ -313,6 +330,16 @@ export interface Sessions {
    * creates the session.
    */
   run(key: string, prompt: string, opts?: TurnOptions & { session?: SessionOptions }): Turn;
+
+  /**
+   * Run one ephemeral turn under this key and require a schema-validated result. A later turn with
+   * the same key can resume the transcript.
+   */
+  runStructured<Output>(
+    key: string,
+    prompt: string,
+    opts: StructuredSessionRunOptions<Output>,
+  ): Turn<StructuredTurnResult<Output>>;
 
   /**
    * Get-or-create without prompting.
@@ -538,6 +565,14 @@ export interface PluginContext {
   run(prompt: string, opts?: RunOptions): Turn;
 
   /**
+   * Run one turn in a fresh session and require a schema-validated result.
+   */
+  runStructured<Output>(
+    prompt: string,
+    opts: StructuredRunOptions<Output>,
+  ): Turn<StructuredTurnResult<Output>>;
+
+  /**
    * The narrow runtime slice: exec only, never spawn. `exec` runs a shell command through the
    * runtime in a throwaway workspace and returns its combined output (throws on non-zero exit or
    * timeout). Default timeout: 5 minutes.
@@ -735,6 +770,14 @@ export interface AgentHandle {
    * One-shot agent run in a fresh session. Valid only after start().
    */
   run(prompt: string, opts?: RunOptions): Turn;
+
+  /**
+   * Run one turn in a fresh session and require a schema-validated result.
+   */
+  runStructured<Output>(
+    prompt: string,
+    opts: StructuredRunOptions<Output>,
+  ): Turn<StructuredTurnResult<Output>>;
 
   /**
    * Host-scoped session namespace — same API plugins get.
