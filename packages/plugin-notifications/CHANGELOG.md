@@ -1,5 +1,13 @@
 # @picco-agent/plugin-notifications
 
+## 0.3.5
+
+### Patch Changes
+
+- Updated dependencies [a963a4d]
+- Updated dependencies [4ae69a8]
+  - @picco-agent/core@0.6.0
+
 ## 0.3.4
 
 ### Patch Changes

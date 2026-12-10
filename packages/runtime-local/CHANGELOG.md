@@ -1,5 +1,14 @@
 # @picco-agent/runtime-local
 
+## 0.2.5
+
+### Patch Changes
+
+- a963a4d: Allow a bubblewrap session to mount its own workspace independently of the agent's shared mounts.
+- Updated dependencies [a963a4d]
+- Updated dependencies [4ae69a8]
+  - @picco-agent/core@0.6.0
+
 ## 0.2.4
 
 ### Patch Changes

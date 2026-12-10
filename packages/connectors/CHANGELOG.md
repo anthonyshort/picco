@@ -1,5 +1,11 @@
 # @picco-agent/connectors
 
+## 0.1.8
+
+### Patch Changes
+
+- @picco-agent/identity@0.2.7
+
 ## 0.1.7
 
 ### Patch Changes

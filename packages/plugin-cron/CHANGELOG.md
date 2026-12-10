@@ -1,5 +1,13 @@
 # @picco-agent/plugin-cron
 
+## 0.2.6
+
+### Patch Changes
+
+- Updated dependencies [a963a4d]
+- Updated dependencies [4ae69a8]
+  - @picco-agent/core@0.6.0
+
 ## 0.2.5
 
 ### Patch Changes

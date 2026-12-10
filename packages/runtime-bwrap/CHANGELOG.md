@@ -1,5 +1,18 @@
 # @picco-agent/runtime-bwrap
 
+## 0.3.0
+
+### Minor Changes
+
+- 2441c89: Allow `bwrap({ tmpDir: "cwd" })` to default `TMPDIR` to the working directory for sessions and shell commands.
+- a963a4d: Allow a bubblewrap session to mount its own workspace independently of the agent's shared mounts.
+
+### Patch Changes
+
+- Updated dependencies [a963a4d]
+- Updated dependencies [4ae69a8]
+  - @picco-agent/core@0.6.0
+
 ## 0.2.5
 
 ### Patch Changes
