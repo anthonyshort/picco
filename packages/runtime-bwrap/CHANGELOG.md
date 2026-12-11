@@ -1,5 +1,12 @@
 # @picco-agent/runtime-bwrap
 
+## 0.3.1
+
+### Patch Changes
+
+- Updated dependencies [cf27ff7]
+  - @picco-agent/core@0.7.0
+
 ## 0.3.0
 
 ### Minor Changes
