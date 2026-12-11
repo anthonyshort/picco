@@ -14,7 +14,15 @@ export type ContentBlock =
  * What a tool's `execute` returns: a bare string (the common case) or MCP content blocks for rich
  * results (images, resources, mixed).
  */
-export type ToolResult = string | { content: ContentBlock[] };
+export type ToolResult =
+  | string
+  | {
+      content: ContentBlock[];
+      /**
+       * End the Pi turn if every result in this tool batch also requests termination.
+       */
+      terminate?: boolean;
+    };
 
 /**
  * One of this agent's sessions, calling a tool over the bridge.

@@ -29,6 +29,25 @@ results or content blocks for rich content such as images.
 Throw an error when execution fails. The model receives the error message and can respond or
 recover, so include useful service details without leaking internal stack traces or credentials.
 
+## End a turn from a tool
+
+When a tool records a final result, it can finish the current Pi turn without another model request.
+Return `terminate: true` after accepting the result.
+
+```ts
+async execute({ result }) {
+  await saveResult(result);
+  return {
+    content: [{ type: "text", text: "Result saved." }],
+    terminate: true,
+  };
+}
+```
+
+Pi finishes the turn when every tool in the batch succeeds and returns `terminate: true`. A regular
+result or a tool error lets Pi request another response. Pi keeps the tool results in the session.
+MCP clients receive the content as a normal tool result.
+
 ## Keep credentials on the host
 
 `execute()` runs in the host process. The session receives the tool name, description, and input

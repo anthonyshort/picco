@@ -195,6 +195,7 @@ describe("MCP server", () => {
               { type: "text", text: report },
               { type: "image", data: "aGVsbG8=", mimeType: "image/png" },
             ],
+            terminate: true,
           }),
         }),
         tool({
@@ -210,12 +211,14 @@ describe("MCP server", () => {
     const first = await connect(url);
     await first.close();
     const second = await connect(url);
-    expect(await second.callTool({ name: "report", arguments: {} })).toMatchObject({
+    const reportResult = await second.callTool({ name: "report", arguments: {} });
+    expect(reportResult).toMatchObject({
       content: [
         { type: "text", text: report },
         { type: "image", mimeType: "image/png" },
       ],
     });
+    expect(reportResult).not.toHaveProperty("terminate");
     expect(await second.callTool({ name: "fail", arguments: {} })).toMatchObject({
       isError: true,
       content: [{ type: "text", text: "Rejected [redacted]" }],

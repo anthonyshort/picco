@@ -174,9 +174,11 @@ export function createMcpServer(opts: {
         () => executions.delete(execution),
       );
       const result = await Promise.race([execution, aborted]);
-      return CallToolResultSchema.parse(
-        typeof result === "string" ? { content: [{ type: "text", text: result }] } : result,
-      );
+      if (typeof result === "string") {
+        return CallToolResultSchema.parse({ content: [{ type: "text", text: result }] });
+      }
+      const { terminate: _terminate, ...mcpResult } = result;
+      return CallToolResultSchema.parse(mcpResult);
     } catch (err) {
       const message =
         err instanceof Error
