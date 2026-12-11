@@ -1,5 +1,12 @@
 # @picco-agent/identity
 
+## 0.2.8
+
+### Patch Changes
+
+- Updated dependencies [cf27ff7]
+  - @picco-agent/core@0.7.0
+
 ## 0.2.7
 
 ### Patch Changes

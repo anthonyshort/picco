@@ -1,5 +1,11 @@
 # @picco-agent/identity-sqlite
 
+## 0.1.9
+
+### Patch Changes
+
+- @picco-agent/identity@0.2.8
+
 ## 0.1.8
 
 ### Patch Changes

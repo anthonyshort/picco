@@ -1,5 +1,12 @@
 # @picco-agent/runtime-local
 
+## 0.2.6
+
+### Patch Changes
+
+- Updated dependencies [cf27ff7]
+  - @picco-agent/core@0.7.0
+
 ## 0.2.5
 
 ### Patch Changes

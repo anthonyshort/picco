@@ -1,5 +1,12 @@
 # @picco-agent/plugin-github-reviews
 
+## 0.7.2
+
+### Patch Changes
+
+- Updated dependencies [cf27ff7]
+  - @picco-agent/core@0.7.0
+
 ## 0.7.1
 
 ### Patch Changes

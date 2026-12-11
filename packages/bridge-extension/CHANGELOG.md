@@ -1,5 +1,12 @@
 # @picco-agent/bridge-extension
 
+## 0.2.0
+
+### Minor Changes
+
+- cf27ff7: Allow successful host tools to end a Pi turn by returning `terminate: true`. Pi finishes the turn
+  without another model request when every tool result in the batch requests termination.
+
 ## 0.1.3
 
 ### Patch Changes
