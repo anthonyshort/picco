@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import * as z from "zod";
 import { silentLogger } from "../utils/logger.js";
-import type { Caller, ContentBlock, SessionCaller, Tool, ToolContext, ToolResult } from "./tool.js";
+import type { Caller, ContentBlock, SessionCaller, Tool, ToolContext } from "./tool.js";
 import type { Logger, SessionIdentity, SessionRef } from "../types.js";
 
 /**
@@ -53,6 +53,7 @@ interface BridgeExecutionContext {
 export interface RunToolResult {
   content: ContentBlock[];
   isError: boolean;
+  terminate?: boolean;
 }
 
 interface TokenEntry {
@@ -287,7 +288,14 @@ export class ToolBridge {
 
     try {
       const result = await tool.execute(parsed.data as never, ctx);
-      return { content: toContent(result), isError: false };
+      if (typeof result === "string") {
+        return { content: [{ type: "text", text: result }], isError: false };
+      }
+      return {
+        content: result.content,
+        isError: false,
+        ...(result.terminate === true && { terminate: true }),
+      };
     } catch (err) {
       // A thrown execute() is a tool error the model sees and can react to.
       const message = err instanceof Error ? err.message : String(err);
@@ -311,16 +319,6 @@ function describeCaller(caller: Caller): string {
     default:
       throw new Error(`Unknown caller kind: ${(caller as Caller).kind}`);
   }
-}
-
-/**
- * Normalize a ToolResult (bare string or content blocks) into blocks.
- */
-function toContent(result: ToolResult): ContentBlock[] {
-  if (typeof result === "string") {
-    return [{ type: "text", text: result }];
-  }
-  return result.content;
 }
 
 /**

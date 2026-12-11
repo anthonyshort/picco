@@ -48,6 +48,7 @@ export const BridgeCallResultSchema = z.object({
     ]),
   ),
   isError: z.boolean(),
+  terminate: z.boolean().optional(),
 });
 export type BridgeCallResult = z.infer<typeof BridgeCallResultSchema>;
 
@@ -156,5 +157,6 @@ export function toAgentResult(body: BridgeCallResult): AgentToolResult<undefined
       return { type: "text" as const, text: block.text };
     }),
     details: undefined,
+    ...(!body.isError && body.terminate === true && { terminate: true }),
   };
 }

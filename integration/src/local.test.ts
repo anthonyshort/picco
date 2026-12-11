@@ -183,6 +183,94 @@ describe("local() integration (real worker, real session manager, no jail)", () 
     expect(h.manager.list()).toHaveLength(1);
   }, 120_000);
 
+  test("a terminal host tool ends its turn and keeps its result in the session", async () => {
+    const submitted: string[] = [];
+    const submit = tool({
+      name: "submit",
+      description: "Submit the result.",
+      input: z.object({ summary: z.string() }),
+      execute({ summary }) {
+        submitted.push(summary);
+        return { content: [{ type: "text", text: "Result saved." }], terminate: true };
+      },
+    });
+    const h = await startHarness({
+      tools: [submit],
+      script: (params) =>
+        params.messages.some((message) => message.role === "tool")
+          ? [{ text: lastToolText(params) }]
+          : [{ toolCall: { name: "submit", args: { summary: "Checked" } } }],
+    });
+    const sessions = h.manager.namespace("it");
+    const turn = sessions.run("terminal", "Submit the result.", { timeoutMs: 60_000 });
+    await turn;
+
+    expect(submitted).toEqual(["Checked"]);
+    expect(h.server.requests).toHaveLength(1);
+    const events: TurnEvent[] = [];
+    for await (const event of turn.events) events.push(event);
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: "tool_end", tool: "submit", isError: false }),
+    );
+
+    const followUp = await sessions.run("terminal", "What was saved?", { timeoutMs: 60_000 });
+    expect(followUp.text).toContain("Result saved.");
+    expect(h.server.requests).toHaveLength(2);
+  }, 120_000);
+
+  test.each([
+    { outcome: "a regular result", readStatus: () => "Status is ready.", text: "Status is ready." },
+    {
+      outcome: "a tool error",
+      readStatus: () => {
+        throw new Error("Status is unavailable.");
+      },
+      text: "Status is unavailable.",
+    },
+  ])(
+    "a terminal tool batched with $outcome allows a follow-up model request",
+    async ({ readStatus, text }) => {
+      const submit = tool({
+        name: "submit",
+        description: "Submit the result.",
+        input: z.object({}),
+        execute: () => ({
+          content: [{ type: "text", text: "Result saved." }],
+          terminate: true,
+        }),
+      });
+      const read = tool({
+        name: "read_status",
+        description: "Read the current status.",
+        input: z.object({}),
+        execute: readStatus,
+      });
+      const h = await startHarness({
+        tools: [submit, read],
+        script: (params) =>
+          params.messages.some((message) => message.role === "tool")
+            ? [{ text: "Both tools completed." }]
+            : [
+                { toolCall: { name: "submit", args: {} } },
+                { toolCall: { name: "read_status", args: {} } },
+              ],
+      });
+
+      const result = await h.manager.namespace("it").run("mixed", "Submit and read the status.", {
+        timeoutMs: 60_000,
+      });
+      expect(result.text).toContain("Both tools completed.");
+      expect(h.server.requests).toHaveLength(2);
+      const results = h.server.requests[1]!.params.messages.filter(
+        (message) => message.role === "tool",
+      );
+      expect(results).toHaveLength(2);
+      expect(JSON.stringify(results)).toContain("Result saved.");
+      expect(JSON.stringify(results)).toContain(text);
+    },
+    120_000,
+  );
+
   test("resumes the prior conversation after an involuntary respawn (agent restart)", async () => {
     const requests: ChatRequest[] = [];
     const h = await startHarness({
