@@ -5,7 +5,7 @@ Built-in service connectors for `@picco-agent/identity`.
 ## Install
 
 ```bash
-npm install @picco-agent/connectors @picco-agent/identity
+npm install @picco-agent/connectors @picco-agent/core @picco-agent/identity
 ```
 
 ## Usage

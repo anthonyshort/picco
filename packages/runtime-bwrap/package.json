@@ -29,8 +29,11 @@
     "build": "rimraf dist && tsc -p tsconfig.build.json",
     "prepare": "pnpm build"
   },
-  "dependencies": {
+  "devDependencies": {
     "@picco-agent/core": "workspace:*"
+  },
+  "peerDependencies": {
+    "@picco-agent/core": "workspace:>=0.7.0 <1.0.0"
   },
   "engines": {
     "node": ">=22"
