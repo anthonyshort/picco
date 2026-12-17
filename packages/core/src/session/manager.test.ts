@@ -474,12 +474,44 @@ describe("SessionManager", () => {
     const sessions = manager(runtime).namespace("telegram");
 
     await expect(sessions.run("42", "slow", { timeoutMs: 1000 })).rejects.toThrow(
-      "Prompt timed out",
+      "Turn timed out after 1s",
     );
     const result = await sessions.run("42", "next");
 
     expect(result.text).toBe("echo: next");
     expect(runtime.spawns).toHaveLength(2);
+  });
+
+  test("the turn timeout covers worker start-up and stops the starting worker", async () => {
+    const runtime = new FakeRuntime();
+    const outcomes: string[] = [];
+    const mgr = manager(runtime, {
+      readyDelayMs: 60_000,
+      finalisers: [{ name: "record", run: ({ outcome }) => void outcomes.push(outcome.status) }],
+    });
+
+    await expect(mgr.runOnce("host", "quick", { timeoutMs: 50 })).rejects.toMatchObject({
+      code: "timeout",
+      message: "Turn timed out after 0.05s",
+    });
+
+    expect(runtime.spawns).toHaveLength(1);
+    expect(runtime.spawns[0]!.process.killed).toBe(true);
+    expect(runtime.spawns[0]!.process.prompts).toEqual([]);
+    expect(outcomes).toEqual(["timeout"]);
+  });
+
+  test("a finished turn clears its timeout and keeps its worker", async () => {
+    const runtime = new FakeRuntime();
+    const sessions = manager(runtime).namespace("telegram");
+
+    await sessions.run("42", "first", { timeoutMs: 50 });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const result = await sessions.run("42", "second");
+
+    expect(result.text).toBe("echo: second");
+    expect(runtime.spawns).toHaveLength(1);
+    expect(runtime.spawns[0]!.process.killed).toBe(false);
   });
 
   test("queued turns still run (fresh process) after the turn ahead of them fails", async () => {

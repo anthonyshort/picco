@@ -335,6 +335,46 @@ describe("buildSessionArgs", () => {
     expect(joined).not.toContain(missing);
   });
 
+  it("starts a bare session with its mounted extensions and no saved transcript", () => {
+    const s = spec();
+    const bundle = path.join(s.cwd, "bridge.js");
+    writeFileSync(bundle, "// extension bundle");
+    s.pi = { bare: true, model: "fake/fake-1", extensions: [bundle] };
+
+    const args = buildSessionArgs({}, s);
+
+    expect(bindFor(args, realpathSync(bundle))).toEqual([
+      "--ro-bind",
+      realpathSync(bundle),
+      realpathSync(bundle),
+    ]);
+    expect(args.slice(args.indexOf("pi"))).toEqual([
+      "pi",
+      "--mode",
+      "rpc",
+      "--model",
+      "fake/fake-1",
+      "--extension",
+      bundle,
+      "--no-context-files",
+      "--no-extensions",
+      "--no-skills",
+      "--no-prompt-templates",
+      "--offline",
+      "--approve",
+      "--no-session",
+    ]);
+  });
+
+  it("keeps discovery and the saved transcript by default", () => {
+    const s = spec();
+    const args = buildSessionArgs({}, s);
+    const piArgs = args.slice(args.indexOf("pi"));
+    expect(piArgs.filter((arg) => arg.startsWith("--no-") || arg === "--offline")).toEqual([]);
+    expect(piArgs).toContain("--continue");
+    expect(piArgs[piArgs.indexOf("--session-dir") + 1]).toBe(s.cwd);
+  });
+
   it("no spec.env value ever appears in the built argv", () => {
     const s = spec({
       env: { GH_TOKEN: "tok-sekret-9000", ANTHROPIC_API_KEY: "sk-live-secret" },
@@ -432,6 +472,25 @@ describe("writeSessionConfig", () => {
         true,
       ),
     ).toThrow("shared agentDir/mcp.json");
+  });
+
+  it("writes no packages, extensions or MCP servers for a bare session", () => {
+    dir = mkdtempSync(path.join(os.tmpdir(), "bwrap-write-"));
+    const project = path.join(dir, ".pi");
+    writeSessionConfig(
+      specWith({
+        pi: {
+          bare: true,
+          packages: ["npm:context-mode@1.2.0"],
+          extensions: ["/bridge.js"],
+          mcpServers: { probe: { url: "http://localhost/mcp" } },
+        },
+      }),
+      project,
+      true,
+    );
+    expect(JSON.parse(readFileSync(path.join(project, "settings.json"), "utf8"))).toEqual({});
+    expect(() => readFileSync(path.join(project, "mcp.json"))).toThrow();
   });
 
   it("writes each config file from the spec, including the bearer token in bridge.json", () => {

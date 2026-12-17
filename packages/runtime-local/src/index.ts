@@ -16,6 +16,19 @@ const DEFAULT_PATH = "/usr/local/bin:/usr/bin:/bin";
 const MAX_OUTPUT_BYTES = 1024 * 1024;
 
 /**
+ * Pi flags that turn off context files, resource discovery and startup network operations for a
+ * bare session. `--no-extensions` also turns off Pi's built-in extensions, MCP included. Pi still
+ * loads skills, prompts and extensions passed by path.
+ */
+const BARE_ARGS = [
+  "--no-context-files",
+  "--no-extensions",
+  "--no-skills",
+  "--no-prompt-templates",
+  "--offline",
+];
+
+/**
  * Configuration for the unisolated runtime.
  */
 export interface LocalOptions {
@@ -134,8 +147,10 @@ export function writeSessionConfig(spec: SpawnRequest, dir: string, sharedProfil
 
   // settings.json layers `packages` (source strings) and `extensions` (file paths) over the raw
   // settings escape hatch.
-  const packages = spec.pi.packages;
-  const extensions = spec.pi.extensions;
+  // A bare session passes its extensions on the command line and loads no packages or MCP servers.
+  const packages = spec.pi.bare ? undefined : spec.pi.packages;
+  const extensions = spec.pi.bare ? undefined : spec.pi.extensions;
+  const mcpServers = spec.pi.bare ? undefined : spec.pi.mcpServers;
   if (sharedProfile || spec.pi.settings || packages?.length || extensions?.length) {
     const settings: Record<string, unknown> = { ...spec.pi.settings };
     if (packages?.length) settings.packages = packages;
@@ -144,11 +159,8 @@ export function writeSessionConfig(spec: SpawnRequest, dir: string, sharedProfil
   }
 
   // Native Pi MCP configuration is passed through verbatim.
-  if (spec.pi.mcpServers && Object.keys(spec.pi.mcpServers).length > 0) {
-    writeFileSync(
-      path.join(dir, "mcp.json"),
-      JSON.stringify({ mcpServers: spec.pi.mcpServers }, null, 2),
-    );
+  if (mcpServers && Object.keys(mcpServers).length > 0) {
+    writeFileSync(path.join(dir, "mcp.json"), JSON.stringify({ mcpServers }, null, 2));
   } else if (sharedProfile) {
     rmSync(path.join(dir, "mcp.json"), { force: true });
   }
@@ -191,6 +203,13 @@ export function buildPiArgs(spec: SpawnRequest): string[] {
   // Skills and prompts as CLI flags.
   for (const p of spec.pi.skills ?? []) args.push("--skill", p);
   for (const p of spec.pi.prompts ?? []) args.push("--prompt-template", p);
+
+  // A bare session loads only the extensions named here and keeps its transcript in memory.
+  if (spec.pi.bare) {
+    for (const p of spec.pi.extensions ?? []) args.push("--extension", p);
+    args.push(...BARE_ARGS, "--approve", "--no-session");
+    return args;
+  }
 
   // Trust project-local resources without prompting.
   args.push("--approve");

@@ -698,7 +698,12 @@ describe("createAgent", () => {
           const response = await callBridge(bridgeOf(spawn), "structured_output", {
             output: "READY",
           });
-          expect(await response.json()).toMatchObject({ isError: false });
+          // An accepted answer ends the Pi turn without another model request.
+          expect(await response.json()).toEqual({
+            content: [{ type: "text", text: "Structured output received." }],
+            isError: false,
+            terminate: true,
+          });
           expect(resolved).toBe(false);
           reply.resolve("Done");
           await Promise.race([turn, finalising.promise]);
@@ -929,6 +934,53 @@ describe("createAgent", () => {
       const second = runtime.spawns[1]!.spec.pi;
       expect(second.model).toBe("base/model");
       expect(second.thinking).toBe("low");
+    });
+
+    test("a bare session inherits only the agent-wide model setup", async () => {
+      const skills = path.join(workspace, "skills");
+      mkdirSync(skills, { recursive: true });
+      const models = { providers: { fake: { api: "openai-completions" } } };
+      const { agent, runtime } = agentWith({
+        pi: {
+          model: "base/model",
+          thinking: "low",
+          models,
+          settings: { quietStartup: true },
+          instructions: "BASE RULES",
+          systemPrompt: "Base prompt.",
+          skills: [skills],
+          packages: ["npm:base@1.0.0"],
+          allowedTools: ["read"],
+          mcpServers: { deepwiki: { url: "https://mcp.deepwiki.com/mcp" } },
+        },
+      });
+      await agent.start({ handleSignals: false });
+
+      await agent.run("quick", { pi: { bare: true, thinking: "off", systemPrompt: "Titles." } });
+      await agent.run("full");
+
+      const bare = runtime.spawns[0]!.spec.pi;
+      expect(bare).toMatchObject({
+        bare: true,
+        model: "base/model",
+        thinking: "off",
+        models,
+        settings: { quietStartup: true },
+        systemPrompt: "Titles.",
+      });
+      expect(bare.instructions).toBeUndefined();
+      expect(bare.skills).toEqual([]);
+      expect(bare.packages).toBeUndefined();
+      expect(bare.allowedTools).toBeUndefined();
+      expect(bare.mcpServers).toBeUndefined();
+      // Core's bridge extension still rides along, so host tools keep working.
+      expect(bare.extensions).toHaveLength(1);
+      expect(bare.extensions![0]).toMatch(/bridge-extension/);
+
+      const full = runtime.spawns[1]!.spec.pi;
+      expect(full.bare).toBeUndefined();
+      expect(full).toMatchObject({ instructions: "BASE RULES", packages: ["npm:base@1.0.0"] });
+      expect(full.skills).toEqual([skills]);
     });
 
     test("a per-session pi override sets path fields (skills, packages), replacing the base", async () => {

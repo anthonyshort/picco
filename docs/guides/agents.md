@@ -75,8 +75,10 @@ for await (const event of turn.events) {
 const { text } = await turn;
 ```
 
-Set `timeoutMs` on a turn when work must finish within a fixed period. A timeout fails the turn and
-stops its Pi process; the next turn resumes from the persisted transcript.
+Set `timeoutMs` on a turn when work must finish within a fixed period. The clock starts when the
+turn leaves the queue, so it also covers starting a Pi process. A timeout fails the turn and stops
+its Pi process, even one that is still starting; the next turn resumes from the persisted
+transcript.
 
 ## Run one-shot work
 

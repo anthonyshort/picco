@@ -298,6 +298,23 @@ describe("writeSessionConfig", () => {
     });
   });
 
+  it("writes no packages, extensions or MCP servers for a bare session", () => {
+    const dir = tmp();
+    const s = makeSpec({
+      pi: {
+        bare: true,
+        packages: ["npm:pi-context-mode"],
+        extensions: ["/bridge.js"],
+        mcpServers: { probe: { url: "http://localhost/mcp" } },
+        settings: { quietStartup: true },
+      },
+    });
+    writeSessionConfig(s, dir);
+    expect(readJson(dir, "settings.json")).toEqual({ quietStartup: true });
+    expect(exists(dir, "mcp.json")).toBe(false);
+    expect(readJson(path.join(s.cwd, ".picco"), "bridge.json")).toMatchObject({ token: "tok-abc" });
+  });
+
   it("omits bridge.json when no token is configured", () => {
     const dir = tmp();
     writeSessionConfig(makeSpec({ cwd: dir, bridge: { url: "http://localhost:9999" } }), dir);
@@ -374,6 +391,42 @@ describe("buildPiArgs", () => {
 
   it("starts a fresh session when the kernel asks for a reset", () => {
     expect(buildPiArgs(makeSpec({ resume: false }))).not.toContain("--continue");
+  });
+
+  it("starts a bare session without discovered resources or a saved transcript", () => {
+    const args = buildPiArgs(
+      makeSpec({
+        pi: {
+          bare: true,
+          model: "fake/fake-1",
+          skills: ["/s/one"],
+          extensions: ["/e/bridge.js"],
+        },
+      }),
+    );
+    expect(args).toEqual([
+      "--mode",
+      "rpc",
+      "--model",
+      "fake/fake-1",
+      "--skill",
+      "/s/one",
+      "--extension",
+      "/e/bridge.js",
+      "--no-context-files",
+      "--no-extensions",
+      "--no-skills",
+      "--no-prompt-templates",
+      "--offline",
+      "--approve",
+      "--no-session",
+    ]);
+  });
+
+  it("keeps discovery, extensions from settings and the saved transcript by default", () => {
+    const args = buildPiArgs(makeSpec({ pi: { extensions: ["/e/bridge.js"] } }));
+    expect(args).not.toContain("--extension");
+    expect(args.filter((arg) => arg.startsWith("--no-") || arg === "--offline")).toEqual([]);
   });
 
   it("keeps no spec.env value in the argv", () => {

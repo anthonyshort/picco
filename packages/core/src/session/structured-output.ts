@@ -30,7 +30,8 @@ export function createStructuredOutput<Output>(
         throw new Error("Structured output was already submitted");
       }
       submission = { output };
-      return "Structured output received. Finish this turn.";
+      // Ends the turn without another model request once Pi has the result.
+      return { content: [{ type: "text", text: "Structured output received." }], terminate: true };
     },
   });
   return {
@@ -41,7 +42,7 @@ export function createStructuredOutput<Output>(
         ...session?.pi,
         instructions: [
           session?.pi?.instructions,
-          "Submit the result using structured_output exactly once, then finish the turn.",
+          "Submit the result by calling structured_output exactly once.",
         ]
           .filter(Boolean)
           .join("\n"),

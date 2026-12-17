@@ -57,7 +57,7 @@ const turn = agent.runStructured("Assess these notes and submit the result.", {
 const { output } = await turn;
 ```
 
-The turn accepts exactly one schema-valid result. A missing result, a second valid result, or a failed turn rejects the call. Picco resolves the output after execution finalisers and worker cleanup.
+The turn accepts exactly one schema-valid result. Once Picco accepts it, Pi ends the turn without asking the model for a closing reply. An invalid result goes back to the model as a tool error so it can try again. A missing result, a second valid result, or a failed turn rejects the call. Picco resolves the output after execution finalisers and worker cleanup.
 
 To continue the same conversation across structured turns, use a stable session key. Each structured turn closes its worker and the next turn opens the saved transcript. You can use a different schema on the next turn.
 
@@ -66,6 +66,26 @@ const { output } = await agent.sessions.runStructured("assessment", "Revisit the
   schema: Assessment,
 });
 ```
+
+### Make quick calls
+
+Small jobs, such as writing a chat title, do not need the agent's instructions, context files, skills, extensions or MCP servers. Set `pi.bare` to start Pi with only what the call lists:
+
+```ts
+const { output } = await agent.runStructured(`Write a short title for this chat:\n\n${chat}`, {
+  schema: z.object({ title: z.string().min(1).max(80) }),
+  timeoutMs: 20_000,
+  pi: {
+    bare: true,
+    model: "anthropic/claude-haiku-4-5",
+    thinking: "off",
+    systemPrompt: "You write short, plain titles for chat conversations.",
+    allowedTools: ["structured_output"],
+  },
+});
+```
+
+A bare session uses the agent's model setup (`model`, `thinking`, `models` and `settings`) and nothing else from the agent-wide `pi` options. Pi keeps its transcript in memory, so a bare session cannot be resumed with a stable key. Host tools, including `structured_output`, keep working. Each call still starts a Pi process; `timeoutMs` covers that start-up as well as the model turn.
 
 ## Keep session ownership with Picco
 
