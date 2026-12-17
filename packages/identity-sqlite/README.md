@@ -5,7 +5,7 @@ A SQLite-backed `IdentityStore` for `@picco-agent/identity`.
 ## Install
 
 ```bash
-npm install @picco-agent/connectors @picco-agent/identity @picco-agent/identity-sqlite
+npm install @picco-agent/connectors @picco-agent/core @picco-agent/identity @picco-agent/identity-sqlite
 ```
 
 ## Usage

@@ -153,7 +153,7 @@ importers:
         version: 1.0.0(@aws-sdk/credential-provider-node@3.972.84)(@modelcontextprotocol/sdk@1.32.2(zod@4.4.3))(@smithy/signature-v4@5.7.4)(ws@8.21.1)(zod@4.4.3)
 
   packages/connectors:
-    dependencies:
+    devDependencies:
       '@picco-agent/identity':
         specifier: workspace:*
         version: link:../identity
@@ -175,9 +175,6 @@ importers:
 
   packages/identity:
     dependencies:
-      '@picco-agent/core':
-        specifier: workspace:*
-        version: link:../core
       jose:
         specifier: ^6.2.3
         version: 6.2.4
@@ -190,18 +187,19 @@ importers:
       zod:
         specifier: ^4.4.3
         version: 4.4.3
+    devDependencies:
+      '@picco-agent/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/identity-sqlite:
-    dependencies:
+    devDependencies:
       '@picco-agent/identity':
         specifier: workspace:*
         version: link:../identity
 
   packages/plugin-agentmail:
     dependencies:
-      '@picco-agent/core':
-        specifier: workspace:*
-        version: link:../core
       agentmail:
         specifier: ^0.5.13
         version: 0.5.17
@@ -211,12 +209,13 @@ importers:
       zod:
         specifier: ^4.4.3
         version: 4.4.3
-
-  packages/plugin-cron:
-    dependencies:
+    devDependencies:
       '@picco-agent/core':
         specifier: workspace:*
         version: link:../core
+
+  packages/plugin-cron:
+    dependencies:
       croner:
         specifier: ^10.0.1
         version: 10.0.1
@@ -229,36 +228,39 @@ importers:
       zod:
         specifier: ^4.4.3
         version: 4.4.3
+    devDependencies:
+      '@picco-agent/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/plugin-github:
     dependencies:
       '@octokit/auth-app':
         specifier: ^8.2.0
         version: 8.2.0
-      '@picco-agent/core':
-        specifier: workspace:*
-        version: link:../core
       ws:
         specifier: ^8.21.0
         version: 8.21.1
       zod:
         specifier: ^4.4.3
         version: 4.4.3
+    devDependencies:
+      '@picco-agent/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/plugin-github-reviews:
     dependencies:
-      '@picco-agent/core':
-        specifier: workspace:*
-        version: link:../core
       zod:
         specifier: ^4.4.3
         version: 4.4.3
-
-  packages/plugin-notifications:
-    dependencies:
+    devDependencies:
       '@picco-agent/core':
         specifier: workspace:*
         version: link:../core
+
+  packages/plugin-notifications:
+    dependencies:
       lru-cache:
         specifier: 11.5.2
         version: 11.5.2
@@ -268,30 +270,35 @@ importers:
       zod:
         specifier: ^4.4.3
         version: 4.4.3
-
-  packages/plugin-telegram:
-    dependencies:
+    devDependencies:
       '@picco-agent/core':
         specifier: workspace:*
         version: link:../core
-      '@picco-agent/plugin-notifications':
-        specifier: workspace:*
-        version: link:../plugin-notifications
+
+  packages/plugin-telegram:
+    dependencies:
       grammy:
         specifier: ^1.44.0
         version: 1.45.1
       zod:
         specifier: ^4.4.3
         version: 4.4.3
+    devDependencies:
+      '@picco-agent/core':
+        specifier: workspace:*
+        version: link:../core
+      '@picco-agent/plugin-notifications':
+        specifier: workspace:*
+        version: link:../plugin-notifications
 
   packages/runtime-bwrap:
-    dependencies:
+    devDependencies:
       '@picco-agent/core':
         specifier: workspace:*
         version: link:../core
 
   packages/runtime-local:
-    dependencies:
+    devDependencies:
       '@picco-agent/core':
         specifier: workspace:*
         version: link:../core

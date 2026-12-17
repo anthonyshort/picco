@@ -31,9 +31,14 @@
   },
   "dependencies": {
     "@octokit/auth-app": "^8.2.0",
-    "@picco-agent/core": "workspace:*",
     "ws": "^8.21.0",
     "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@picco-agent/core": "workspace:*"
+  },
+  "peerDependencies": {
+    "@picco-agent/core": "workspace:>=0.7.0 <1.0.0"
   },
   "engines": {
     "node": ">=22"

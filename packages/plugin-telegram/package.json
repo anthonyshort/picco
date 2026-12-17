@@ -30,9 +30,20 @@
     "prepare": "pnpm build"
   },
   "dependencies": {
-    "@picco-agent/core": "workspace:*",
-    "@picco-agent/plugin-notifications": "workspace:*",
     "grammy": "^1.44.0",
     "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@picco-agent/core": "workspace:*",
+    "@picco-agent/plugin-notifications": "workspace:*"
+  },
+  "peerDependencies": {
+    "@picco-agent/core": "workspace:>=0.7.0 <1.0.0",
+    "@picco-agent/plugin-notifications": "workspace:>=0.3.6 <1.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@picco-agent/plugin-notifications": {
+      "optional": true
+    }
   }
 }

@@ -38,12 +38,15 @@
     "prepare": "pnpm build"
   },
   "dependencies": {
-    "@picco-agent/core": "workspace:*",
     "jose": "^6.2.3",
     "openid-client": "^6.8.4",
     "zod": "^4.4.3"
   },
+  "devDependencies": {
+    "@picco-agent/core": "workspace:*"
+  },
   "peerDependencies": {
+    "@picco-agent/core": "workspace:>=0.7.0 <1.0.0",
     "vitest": "^4.1.9"
   },
   "peerDependenciesMeta": {

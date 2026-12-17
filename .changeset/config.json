@@ -14,5 +14,8 @@
     "@picco-agent/integration",
     "extensions-smoke",
     "@picco-agent/smoke-extension"
-  ]
+  ],
+  "___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH": {
+    "onlyUpdatePeerDependentsWhenOutOfRange": true
+  }
 }
