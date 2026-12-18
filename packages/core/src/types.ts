@@ -644,7 +644,8 @@ export interface PiOptions {
   /**
    * Extensions referenced by file path — written to pi's settings.json `extensions` array. For
    * in-repo or bundled extensions you point at directly rather than install: a path to a single
-   * file ('./extensions/foo.ts', '/abs/bundle.js') or a directory.
+   * file ('./extensions/foo.ts', '/abs/bundle.js') or a directory. A bare session, which turns Pi's
+   * built-in extensions off, can name one to load as `builtin:<name>`.
    *
    * Under an isolating runtime the path must be reachable inside the sandbox — the bwrap runtime
    * mounts each extension path read-only. A file-path extension must be self-contained (a bundled
@@ -685,8 +686,8 @@ export interface PiOptions {
    * options still load, and host tools keep working.
    *
    * A bare session inherits only `model`, `thinking`, `models` and `settings` from the agent-wide
-   * config. It cannot resume an earlier conversation. Use it for small one-off calls such as
-   * writing a title.
+   * config, and keeps Pi's built-in model providers, such as llama.cpp. It cannot resume an earlier
+   * conversation. Use it for small one-off calls such as writing a title.
    */
   bare?: boolean;
 }

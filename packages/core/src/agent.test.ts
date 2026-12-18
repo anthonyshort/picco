@@ -973,14 +973,31 @@ describe("createAgent", () => {
       expect(bare.packages).toBeUndefined();
       expect(bare.allowedTools).toBeUndefined();
       expect(bare.mcpServers).toBeUndefined();
-      // Core's bridge extension still rides along, so host tools keep working.
-      expect(bare.extensions).toHaveLength(1);
-      expect(bare.extensions![0]).toMatch(/bridge-extension/);
+      // Pi's llama.cpp provider keeps the model setup, and core's bridge extension keeps host
+      // tools working.
+      expect(bare.extensions).toHaveLength(2);
+      expect(bare.extensions![0]).toBe("builtin:llama.cpp");
+      expect(bare.extensions![1]).toMatch(/bridge-extension/);
 
       const full = runtime.spawns[1]!.spec.pi;
       expect(full.bare).toBeUndefined();
       expect(full).toMatchObject({ instructions: "BASE RULES", packages: ["npm:base@1.0.0"] });
       expect(full.skills).toEqual([skills]);
+      expect(full.extensions).not.toContain("builtin:llama.cpp");
+    });
+
+    test("Pi built-in extension names pass through unresolved and only once", async () => {
+      const { agent, runtime } = agentWith({ pi: { extensions: ["builtin:llama.cpp"] } });
+      await agent.start({ handleSignals: false });
+
+      await agent.run("full");
+      await agent.run("quick", { pi: { bare: true, extensions: ["builtin:llama.cpp"] } });
+
+      for (const spawn of runtime.spawns) {
+        const extensions = spawn.spec.pi.extensions ?? [];
+        expect(extensions.filter((entry) => entry === "builtin:llama.cpp")).toHaveLength(1);
+        expect(extensions.filter((entry) => entry.includes("builtin:"))).toHaveLength(1);
+      }
     });
 
     test("a per-session pi override sets path fields (skills, packages), replacing the base", async () => {

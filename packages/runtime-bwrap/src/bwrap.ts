@@ -23,7 +23,8 @@ const MAX_OUTPUT_BYTES = 1024 * 1024;
 /**
  * Pi flags that turn off context files, resource discovery and startup network operations for a
  * bare session. `--no-extensions` also turns off Pi's built-in extensions, MCP included. Pi still
- * loads skills, prompts and extensions passed by path.
+ * loads skills, prompts and extensions passed on the command line, including built-ins named as
+ * `builtin:<name>`, such as the model providers core adds to a bare session.
  */
 const BARE_ARGS = [
   "--no-context-files",
@@ -393,18 +394,24 @@ export function buildSessionArgs(options: BwrapOptions, spec: SpawnRequest): str
   // path is dropped here so it can't take down the spawn — a --ro-bind of a missing source fails,
   // and a --skill/--prompt-template flag for an unmounted path would point at nothing. Both the
   // mounts below and the CLI flags further down use these filtered lists, so the two never disagree.
+  // A Pi built-in named as `builtin:<name>` has no file, so it is kept and not mounted.
   //
   // A file-path extension must be self-contained (a single bundled file, or a directory that
   // carries its own deps) — a mounted file brings no node_modules; mount those separately.
   const skills = (spec.pi.skills ?? []).filter((p) => existsSync(p));
   const prompts = (spec.pi.prompts ?? []).filter((p) => existsSync(p));
-  const extensions = (spec.pi.extensions ?? []).filter((p) => existsSync(p));
+  const extensions = (spec.pi.extensions ?? []).filter(
+    (p) => p.startsWith("builtin:") || existsSync(p),
+  );
+  const extensionFiles = extensions.filter((p) => !p.startsWith("builtin:"));
 
   // Mounted read-only so pi can read them at their host paths inside the sandbox.
-  const resourceMounts: SessionMount[] = [...skills, ...prompts, ...extensions].map((source) => ({
-    source,
-    mode: "ro" as const,
-  }));
+  const resourceMounts: SessionMount[] = [...skills, ...prompts, ...extensionFiles].map(
+    (source) => ({
+      source,
+      mode: "ro" as const,
+    }),
+  );
 
   for (const mount of [...mounts, ...resourceMounts]) {
     const target = resolveMountTarget(spec.cwd, mount);

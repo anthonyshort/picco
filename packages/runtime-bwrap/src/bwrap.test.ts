@@ -339,7 +339,7 @@ describe("buildSessionArgs", () => {
     const s = spec();
     const bundle = path.join(s.cwd, "bridge.js");
     writeFileSync(bundle, "// extension bundle");
-    s.pi = { bare: true, model: "fake/fake-1", extensions: [bundle] };
+    s.pi = { bare: true, model: "fake/fake-1", extensions: ["builtin:llama.cpp", bundle] };
 
     const args = buildSessionArgs({}, s);
 
@@ -348,12 +348,16 @@ describe("buildSessionArgs", () => {
       realpathSync(bundle),
       realpathSync(bundle),
     ]);
+    // A Pi built-in has no file to mount.
+    expect(bindFor(args, "builtin:llama.cpp")).toBeUndefined();
     expect(args.slice(args.indexOf("pi"))).toEqual([
       "pi",
       "--mode",
       "rpc",
       "--model",
       "fake/fake-1",
+      "--extension",
+      "builtin:llama.cpp",
       "--extension",
       bundle,
       "--no-context-files",

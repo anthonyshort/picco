@@ -50,6 +50,12 @@ const DEFAULT_SCRIPT_TIMEOUT_MS = 300_000;
 const BUNDLED_EXTENSIONS = ["@picco-agent/bridge-extension"];
 
 /**
+ * Pi's built-in extensions that register model providers. A bare session turns off Pi's built-in
+ * extensions along with the rest, so it names these to keep the agent's model setup.
+ */
+const PROVIDER_EXTENSIONS = ["builtin:llama.cpp"];
+
+/**
  * Resolve a bundled extension package to the absolute path of its built entry — its default export
  * (`.`), which for a bundled pi extension is the self-contained bundle. Realpathed so a jailing
  * runtime binds the real file, not a node_modules symlink. Throws at start() if the package is
@@ -264,7 +270,7 @@ export function createAgent(config: AgentConfig): AgentHandle {
           ...merged,
           skills: resolveDirs(merged.skills),
           prompts: resolveDirs(merged.prompts),
-          extensions: resolveDirs(merged.extensions),
+          extensions: resolveExtensions(merged.extensions),
         };
 
         // Fold the owning plugin's configureSession hook, then every plugin's global hook. The
@@ -286,10 +292,17 @@ export function createAgent(config: AgentConfig): AgentHandle {
           inputSchema: z.toJSONSchema(t.input, { io: "input" }) as Record<string, unknown>,
         }));
 
-        // Append core's bundled extensions after the fold.
+        // Append core's bundled extensions after the fold, and the provider built-ins a bare
+        // session would otherwise lose.
         pi = {
           ...pi,
-          extensions: [...(pi.extensions ?? []), ...bundledExtensionFiles],
+          extensions: [
+            ...new Set([
+              ...(pi.extensions ?? []),
+              ...(pi.bare ? PROVIDER_EXTENSIONS : []),
+              ...bundledExtensionFiles,
+            ]),
+          ],
         };
 
         // The caller's per-session env (e.g. a gateway's minted GH_TOKEN); static env is a
@@ -415,6 +428,16 @@ function mergePi(base: PiOptions | undefined, override: Partial<PiOptions> | und
  */
 function resolveDirs(dirs: string[] | undefined): string[] {
   return (dirs ?? []).map((dir) => path.resolve(dir));
+}
+
+/**
+ * Resolve extension paths like {@link resolveDirs}, keeping Pi built-in names such as
+ * `builtin:llama.cpp` as they are.
+ */
+function resolveExtensions(extensions: string[] | undefined): string[] {
+  return (extensions ?? []).map((entry) =>
+    entry.startsWith("builtin:") ? entry : path.resolve(entry),
+  );
 }
 
 /**

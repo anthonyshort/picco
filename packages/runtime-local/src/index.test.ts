@@ -400,7 +400,7 @@ describe("buildPiArgs", () => {
           bare: true,
           model: "fake/fake-1",
           skills: ["/s/one"],
-          extensions: ["/e/bridge.js"],
+          extensions: ["builtin:llama.cpp", "/e/bridge.js"],
         },
       }),
     );
@@ -411,6 +411,8 @@ describe("buildPiArgs", () => {
       "fake/fake-1",
       "--skill",
       "/s/one",
+      "--extension",
+      "builtin:llama.cpp",
       "--extension",
       "/e/bridge.js",
       "--no-context-files",
