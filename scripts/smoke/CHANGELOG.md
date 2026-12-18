@@ -1,5 +1,15 @@
 # smoke-tests
 
+## 0.1.14
+
+### Patch Changes
+
+- Updated dependencies [b93256e]
+  - @picco-agent/core@0.8.1
+  - @picco-agent/runtime-bwrap@0.4.1
+  - @picco-agent/plugin-cron@0.3.0
+  - @picco-agent/plugin-notifications@0.4.0
+
 ## 0.1.13
 
 ### Patch Changes
