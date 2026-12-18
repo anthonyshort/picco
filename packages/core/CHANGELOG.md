@@ -1,5 +1,21 @@
 # @picco-agent/core
 
+## 0.8.0
+
+### Minor Changes
+
+- bbe629b: Add `pi.bare` for small one-off calls. A bare session starts Pi without context files, discovered or
+  settings-listed extensions, packages, skills, prompt templates or MCP servers, skips startup network
+  operations and keeps its transcript in memory. It inherits only the agent's model setup, and host
+  tools keep working. The identity plugin adds no connector servers to bare sessions.
+- bbe629b: Count worker start-up in a turn's `timeoutMs`. The clock starts when the turn leaves the queue, and
+  a timeout stops a worker that is still starting. Timed-out turns now fail with "Turn timed out after
+  …" instead of "Prompt timed out after …".
+
+### Patch Changes
+
+- bbe629b: End a structured turn as soon as its answer is accepted, without another model request.
+
 ## 0.7.0
 
 ### Minor Changes

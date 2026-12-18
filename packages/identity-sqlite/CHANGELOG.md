@@ -1,5 +1,14 @@
 # @picco-agent/identity-sqlite
 
+## 0.2.0
+
+### Minor Changes
+
+- 6888636: Use the app's copy of `@picco-agent/core` instead of installing a separate one. Core is now a peer
+  dependency, so the app must install it. Identity add-ons use the app's `@picco-agent/identity` the
+  same way, and the Telegram notification adapter uses the app's `@picco-agent/plugin-notifications`
+  when it is installed.
+
 ## 0.1.9
 
 ### Patch Changes

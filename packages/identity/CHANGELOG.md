@@ -1,5 +1,21 @@
 # @picco-agent/identity
 
+## 0.3.0
+
+### Minor Changes
+
+- 6888636: Use the app's copy of `@picco-agent/core` instead of installing a separate one. Core is now a peer
+  dependency, so the app must install it. Identity add-ons use the app's `@picco-agent/identity` the
+  same way, and the Telegram notification adapter uses the app's `@picco-agent/plugin-notifications`
+  when it is installed.
+
+### Patch Changes
+
+- bbe629b: Add `pi.bare` for small one-off calls. A bare session starts Pi without context files, discovered or
+  settings-listed extensions, packages, skills, prompt templates or MCP servers, skips startup network
+  operations and keeps its transcript in memory. It inherits only the agent's model setup, and host
+  tools keep working. The identity plugin adds no connector servers to bare sessions.
+
 ## 0.2.8
 
 ### Patch Changes
