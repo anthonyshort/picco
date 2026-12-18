@@ -10,6 +10,7 @@ import {
 } from "./execution.js";
 import type { ReloadOperation } from "./reload.js";
 import { mkdir } from "node:fs/promises";
+import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { RpcSession } from "./rpc.js";
 import { silentLogger } from "../utils/logger.js";
@@ -220,6 +221,10 @@ interface ManagedExecution<Result extends TurnResult = TurnResult> {
   abort: AbortController;
   cancelled: Promise<never>;
   cancel(reason: string, code?: "cancelled" | "shutdown"): void;
+  /**
+   * Stop the execution with this error, through the same path as cancel.
+   */
+  interrupt(error: ExecutionError): void;
   phase: "queued" | "running" | "finalising";
   retireWorker?: boolean;
 }
@@ -341,12 +346,13 @@ export class SessionManager {
         async () => {
           const live = await this.ensureLive(slot, { ...opts?.session, mounts });
           live.lastActiveAt = new Date();
-          const result = await this.driveTurn(execution, live.rpc, prompt, opts?.timeoutMs);
+          const result = await this.driveTurn(execution, live.rpc, prompt);
           live.turns++;
           live.lastActiveAt = new Date();
           return complete(result);
         },
         Boolean(slot.ephemeral),
+        opts?.timeoutMs,
       );
     });
 
@@ -487,10 +493,11 @@ export class SessionManager {
               tools: opts.tools,
               mounts,
             });
-            const result = await this.driveTurn(execution, live.rpc, prompt, opts.timeoutMs);
+            const result = await this.driveTurn(execution, live.rpc, prompt);
             return complete(result);
           },
           true,
+          opts.timeoutMs,
         );
       } finally {
         this.releaseRunSlot();
@@ -572,8 +579,10 @@ export class SessionManager {
       cancelled,
       phase: "queued",
       cancel(reason, code = "cancelled") {
+        execution.interrupt(new ExecutionError(code, `Turn aborted: ${reason}`));
+      },
+      interrupt(error) {
         if (abort.signal.aborted) return;
-        const error = new ExecutionError(code, `Turn aborted: ${reason}`);
         abort.abort(error);
         if (slot.active === execution) slot.live?.rpc.abortTurn();
         cancel(error);
@@ -612,11 +621,20 @@ export class SessionManager {
     slot: Slot,
     operation: () => Promise<Result>,
     close = false,
+    timeoutMs = this.turnTimeoutMs,
   ): Promise<void> {
     const executionStartedAt = Date.now();
     slot.active = execution;
     execution.phase = "running";
     this.logger.log("execution started", { ...slot.ref, executionId: execution.ref.id });
+    // One deadline covers reload, worker start-up and the model turn.
+    const deadline = setTimeout(
+      () =>
+        execution.interrupt(
+          new ExecutionError("timeout", `Turn timed out after ${timeoutMs / 1000}s`),
+        ),
+      timeoutMs,
+    );
     let result: Result | undefined;
     let primary: Error | undefined;
     const errors: Error[] = [];
@@ -632,6 +650,8 @@ export class SessionManager {
       } catch (error) {
         errors.push(error instanceof Error ? error : new Error(String(error)));
       }
+    } finally {
+      clearTimeout(deadline);
     }
     execution.phase = "finalising";
     const outcome: ExecutionOutcome = {
@@ -805,7 +825,6 @@ export class SessionManager {
     execution: ManagedExecution,
     rpc: RpcSession,
     prompt: string,
-    timeoutMs?: number,
   ): Promise<TurnResult> {
     const startedAt = Date.now();
     const { controller } = execution;
@@ -817,8 +836,8 @@ export class SessionManager {
     );
     controller.emit({ type: "turn_start" });
     try {
+      // The execution deadline bounds the prompt.
       const text = await rpc.prompt(prompt, {
-        timeoutMs: timeoutMs ?? this.turnTimeoutMs,
         onEvent: (event) => controller.emit(event),
         work,
       });
@@ -903,6 +922,7 @@ export class SessionManager {
         tools: opts?.tools,
         mounts,
         resume,
+        signal,
         check,
         onSpawn: (spawnedRpc) => {
           slot.live = {
@@ -940,6 +960,7 @@ export class SessionManager {
     tools?: Tool[];
     mounts?: readonly SessionMount[];
     resume?: boolean;
+    signal?: AbortSignal;
     check: () => void;
     onSpawn: (rpc: RpcSession) => void;
   }): Promise<RpcSession> {
@@ -984,8 +1005,7 @@ export class SessionManager {
     info.check();
 
     // No ready message from RPC mode — wait briefly, then check it's alive.
-    if (this.readyDelayMs > 0)
-      await new Promise((resolve) => setTimeout(resolve, this.readyDelayMs));
+    if (this.readyDelayMs > 0) await sleep(this.readyDelayMs, undefined, { signal: info.signal });
     info.check();
     if (!rpc.isAlive()) {
       const stderr = rpc.stderrTail();

@@ -145,6 +145,7 @@ export function connections(config: IdentityConfig): Plugin {
     },
 
     configureAllSessions(session, pi) {
+      if (pi.bare) return pi;
       const contributed = proxy?.sessionServers(session) ?? {};
       const names = Object.keys(contributed);
       if (names.length === 0) return pi;

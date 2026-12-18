@@ -41,7 +41,7 @@ const SubagentResultSchema = z.object({
 interface PendingRequest {
   resolve: (msg: JsonObject) => void;
   reject: (err: Error) => void;
-  timer: NodeJS.Timeout;
+  timer?: NodeJS.Timeout;
 }
 
 export interface RpcSessionOptions {
@@ -54,8 +54,8 @@ export interface RpcSessionOptions {
 
 export interface PromptOptions {
   /**
-   * Abort the turn after this long. The session runtime owns the default and always passes one;
-   * without it the prompt waits forever.
+   * Abort the turn after this long. Without it the prompt waits forever, including for the worker
+   * to accept it, and the caller owns cancellation.
    */
   timeoutMs?: number;
   /**
@@ -158,7 +158,7 @@ export class RpcSession {
         this.work.onChange = () => this.checkReadiness();
       }
       const response = await Promise.race([
-        this.request({ type: "prompt", message: text }, opts.timeoutMs),
+        this.request({ type: "prompt", message: text }, opts.timeoutMs ?? null),
         failure.promise,
       ]);
       switch (response.data.disposition) {
@@ -270,7 +270,7 @@ export class RpcSession {
    */
   private request<Type extends RpcCommand["type"]>(
     command: Extract<RpcCommand, { type: Type }>,
-    timeoutMs = this.requestTimeoutMs,
+    timeoutMs: number | null = this.requestTimeoutMs,
   ): Promise<Extract<RpcResponse, { command: Type; success: true }>> {
     if (this.dead) {
       return Promise.reject(new Error(`Session ${this.key} is dead`));
@@ -278,10 +278,14 @@ export class RpcSession {
 
     const id = `req_${++this.requestId}`;
     return new Promise<JsonObject>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id);
-        reject(new Error(`${command.type} timed out after ${timeoutMs / 1000}s`));
-      }, timeoutMs);
+      // A null timeout waits until the response arrives or the worker dies.
+      const timer =
+        timeoutMs === null
+          ? undefined
+          : setTimeout(() => {
+              this.pending.delete(id);
+              reject(new Error(`${command.type} timed out after ${timeoutMs / 1000}s`));
+            }, timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
       this.writer.write({ ...command, id });
     }).then((response) => response as Extract<RpcResponse, { command: Type; success: true }>);

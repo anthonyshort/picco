@@ -32,7 +32,8 @@ sessions/telegram/123-general/
 ```
 
 The exact generated files depend on the session configuration. Transcripts and other session files
-survive process restarts, idle eviction, and `reset()`. See [Sessions](./sessions.md).
+survive process restarts, idle eviction, and `reset()`. A session started with `pi.bare` writes no
+transcript. See [Sessions](./sessions.md).
 
 Under `bwrap()`, the session directory is also the sandbox's `$HOME` and only writable
 per-session location by default. Under `local()`, Pi uses the directory as its working directory

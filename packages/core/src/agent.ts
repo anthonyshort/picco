@@ -387,9 +387,20 @@ export function createAgent(config: AgentConfig): AgentHandle {
 /**
  * Merge per-session pi overrides onto the agent-wide pi config. `instructions` concatenates (both
  * append to pi's base prompt); every other field replaces. To replace pi's base prompt entirely, an
- * override sets `systemPrompt`.
+ * override sets `systemPrompt`. A bare session keeps only the agent-wide model setup.
  */
 function mergePi(base: PiOptions | undefined, override: Partial<PiOptions> | undefined): PiOptions {
+  if (override?.bare ?? base?.bare) {
+    // A bare session inherits only the agent's model setup.
+    return {
+      model: base?.model,
+      thinking: base?.thinking,
+      models: base?.models,
+      settings: base?.settings,
+      ...override,
+      bare: true,
+    };
+  }
   return {
     ...base,
     ...override,

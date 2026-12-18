@@ -269,6 +269,21 @@ describe("connections", () => {
         await plugin.stop!();
       }
     });
+
+    test("leaves bare sessions without connector servers or instructions", async () => {
+      const plugin = connections({
+        encryptionKey: KEY,
+        store: createMemoryStore(),
+        connectors: [token({ name: "linear", mcp: { url: "https://mcp.linear.test/mcp" } })],
+      });
+      await plugin.start!(createPinnedHost().host);
+      try {
+        const pi = { bare: true, systemPrompt: "Titles." };
+        expect(plugin.configureAllSessions!({ source: "host", key: "quick" }, pi)).toEqual(pi);
+      } finally {
+        await plugin.stop!();
+      }
+    });
   });
 
   describe("OAuth discovery and dynamic client registration", () => {

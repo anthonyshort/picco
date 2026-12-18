@@ -233,7 +233,9 @@ export interface SessionIdentity {
 
 export interface TurnOptions {
   /**
-   * Abort the turn after this long. Default: 15 minutes.
+   * Abort the turn after this long. The clock starts when the turn leaves the queue, so it covers
+   * starting the session worker as well as the model turn. When it fires, the worker is stopped,
+   * including one that is still starting. Default: 15 minutes.
    */
   timeoutMs?: number;
 
@@ -674,6 +676,19 @@ export interface PiOptions {
    * Escape hatch: raw pi settings.
    */
   settings?: Record<string, unknown>;
+
+  /**
+   * Start Pi with only what this session's own `pi` options list. Pi loads no context files
+   * (`AGENTS.md`, `CLAUDE.md`), discovered or settings-listed extensions, packages, skills, prompt
+   * templates or MCP servers, skips startup network operations, and keeps the transcript in memory
+   * instead of writing it to disk. Skills, prompts and extensions listed on the session's `pi`
+   * options still load, and host tools keep working.
+   *
+   * A bare session inherits only `model`, `thinking`, `models` and `settings` from the agent-wide
+   * config. It cannot resume an earlier conversation. Use it for small one-off calls such as
+   * writing a title.
+   */
+  bare?: boolean;
 }
 
 /**
