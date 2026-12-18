@@ -18,7 +18,8 @@ const MAX_OUTPUT_BYTES = 1024 * 1024;
 /**
  * Pi flags that turn off context files, resource discovery and startup network operations for a
  * bare session. `--no-extensions` also turns off Pi's built-in extensions, MCP included. Pi still
- * loads skills, prompts and extensions passed by path.
+ * loads skills, prompts and extensions passed on the command line, including built-ins named as
+ * `builtin:<name>`, such as the model providers core adds to a bare session.
  */
 const BARE_ARGS = [
   "--no-context-files",

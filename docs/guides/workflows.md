@@ -85,7 +85,7 @@ const { output } = await agent.runStructured(`Write a short title for this chat:
 });
 ```
 
-A bare session uses the agent's model setup (`model`, `thinking`, `models` and `settings`) and nothing else from the agent-wide `pi` options. Pi keeps its transcript in memory, so a bare session cannot be resumed with a stable key. Host tools, including `structured_output`, keep working. Each call still starts a Pi process; `timeoutMs` covers that start-up as well as the model turn.
+A bare session uses the agent's model setup (`model`, `thinking`, `models` and `settings`) and nothing else from the agent-wide `pi` options. It keeps Pi's built-in llama.cpp provider, so a llama.cpp model works, but turns off Pi's other built-in extensions, including MCP. Pi keeps its transcript in memory, so a bare session cannot be resumed with a stable key. Host tools, including `structured_output`, keep working. Each call still starts a Pi process; `timeoutMs` covers that start-up as well as the model turn.
 
 ## Keep session ownership with Picco
 
