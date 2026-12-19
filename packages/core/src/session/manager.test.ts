@@ -586,6 +586,32 @@ describe("SessionManager", () => {
     expect(stats.startedAt).toBeInstanceOf(Date);
   });
 
+  test("queues messages into the live session while a turn runs", async () => {
+    const gate = Promise.withResolvers<string>();
+    const runtime = new FakeRuntime({ reply: () => gate.promise });
+    const sessions = manager(runtime).namespace("telegram");
+    const turn = sessions.run("chat", "first");
+    await vi.waitFor(() => expect(runtime.spawns[0]?.process.prompts).toEqual(["first"]));
+    const session = sessions.get("chat")!;
+    await session.queue("also check the tests");
+    await session.queue("change direction", { steer: true });
+    expect(runtime.spawns[0]!.process.queued).toEqual([
+      { type: "follow_up", message: "also check the tests" },
+      { type: "steer", message: "change direction" },
+    ]);
+    gate.resolve("done");
+    expect((await turn).text).toBe("done");
+    // Queued messages are delivered inside the running turn, not as new prompts.
+    expect(runtime.spawns[0]!.process.prompts).toEqual(["first"]);
+  });
+
+  test("refuses to queue into a live session with no turn running", async () => {
+    const runtime = new FakeRuntime();
+    const sessions = manager(runtime).namespace("telegram");
+    await sessions.open("chat");
+    await expect(sessions.get("chat")!.queue("hello")).rejects.toThrow("no prompt in flight");
+  });
+
   test("list() is scoped per namespace; runtime.list() sees everything", async () => {
     const runtime = new FakeRuntime();
     const mgr = manager(runtime);

@@ -4,7 +4,7 @@ import * as z from "zod";
 import type { RpcCommand, RpcResponse } from "@earendil-works/pi-coding-agent";
 import { parseJsonl, JsonlWriter, type JsonObject } from "./jsonl.js";
 import { silentLogger } from "../utils/logger.js";
-import type { Logger, RuntimeProcess } from "../types.js";
+import type { Logger, QueueOptions, RuntimeProcess } from "../types.js";
 import type { TurnEvent } from "./turn.js";
 
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -212,6 +212,20 @@ export class RpcSession {
       this.work = undefined;
       this.rejectPrompt = undefined;
     }
+  }
+
+  /**
+   * Queue a message into pi's input queue for the running prompt. A follow-up is delivered when the
+   * agent has no more tool calls or steering messages; a steering message arrives before the next
+   * model call. Both stay inside the prompt's run, so the prompt only settles once Pi has consumed
+   * them. Throws when no prompt is in flight: queueing into an idle worker would sit in the
+   * process's memory until it dies.
+   */
+  async queue(message: string, opts: QueueOptions = {}): Promise<void> {
+    if (!this.promptInFlight) {
+      throw new Error(`Session ${this.key} has no prompt in flight`);
+    }
+    await this.request(opts.steer ? { type: "steer", message } : { type: "follow_up", message });
   }
 
   /**
