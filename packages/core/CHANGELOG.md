@@ -1,5 +1,12 @@
 # @picco-agent/core
 
+## 0.9.0
+
+### Minor Changes
+
+- c785e39: Queue messages into a running session turn. `Session.queue()` sends Pi's follow-up or steering message to the live worker, so a message that arrives mid-turn is delivered inside the running turn instead of waiting for the session. Queueing throws unless a turn is in flight.
+- 143e71f: Send images with a turn. `TurnOptions.images` carries base64 images through to Pi's prompt command, so a session run, a structured run and a one-shot run can all show the model a picture beside the message text. Picco keeps no copy of the bytes.
+
 ## 0.8.1
 
 ### Patch Changes
