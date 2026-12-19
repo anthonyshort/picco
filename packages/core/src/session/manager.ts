@@ -21,6 +21,7 @@ import { createStructuredOutput, type StructuredTurnResult } from "./structured-
 import { createTurn, type Turn, type TurnController, type TurnResult } from "./turn.js";
 import type {
   Logger,
+  MessageImage,
   PiOptions,
   PrepareSessionInfo,
   RunOptions,
@@ -346,7 +347,7 @@ export class SessionManager {
         async () => {
           const live = await this.ensureLive(slot, { ...opts?.session, mounts });
           live.lastActiveAt = new Date();
-          const result = await this.driveTurn(execution, live.rpc, prompt);
+          const result = await this.driveTurn(execution, live.rpc, prompt, opts?.images);
           live.turns++;
           live.lastActiveAt = new Date();
           return complete(result);
@@ -493,7 +494,7 @@ export class SessionManager {
               tools: opts.tools,
               mounts,
             });
-            const result = await this.driveTurn(execution, live.rpc, prompt);
+            const result = await this.driveTurn(execution, live.rpc, prompt, opts.images);
             return complete(result);
           },
           true,
@@ -825,6 +826,7 @@ export class SessionManager {
     execution: ManagedExecution,
     rpc: RpcSession,
     prompt: string,
+    images?: readonly MessageImage[],
   ): Promise<TurnResult> {
     const startedAt = Date.now();
     const { controller } = execution;
@@ -838,6 +840,7 @@ export class SessionManager {
     try {
       // The execution deadline bounds the prompt.
       const text = await rpc.prompt(prompt, {
+        images,
         onEvent: (event) => controller.emit(event),
         work,
       });

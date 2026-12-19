@@ -4,7 +4,7 @@ import * as z from "zod";
 import type { RpcCommand, RpcResponse } from "@earendil-works/pi-coding-agent";
 import { parseJsonl, JsonlWriter, type JsonObject } from "./jsonl.js";
 import { silentLogger } from "../utils/logger.js";
-import type { Logger, QueueOptions, RuntimeProcess } from "../types.js";
+import type { Logger, MessageImage, QueueOptions, RuntimeProcess } from "../types.js";
 import type { TurnEvent } from "./turn.js";
 
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -58,6 +58,10 @@ export interface PromptOptions {
    * to accept it, and the caller owns cancellation.
    */
   timeoutMs?: number;
+  /**
+   * Images the model sees with the prompt.
+   */
+  images?: readonly MessageImage[];
   /**
    * Receives live TurnEvents (tool_start/tool_end/text) while the prompt runs.
    */
@@ -158,7 +162,10 @@ export class RpcSession {
         this.work.onChange = () => this.checkReadiness();
       }
       const response = await Promise.race([
-        this.request({ type: "prompt", message: text }, opts.timeoutMs ?? null),
+        this.request(
+          { type: "prompt", message: text, ...(opts.images && { images: [...opts.images] }) },
+          opts.timeoutMs ?? null,
+        ),
         failure.promise,
       ]);
       switch (response.data.disposition) {
