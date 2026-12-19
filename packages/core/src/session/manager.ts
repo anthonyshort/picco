@@ -858,6 +858,11 @@ export class SessionManager {
       key: slot.ref.key,
       cwd: slot.live?.cwd ?? this.defaultCwd(slot.ref),
       run: (prompt, opts) => this.run(slot.ref.source, slot.ref.key, prompt, opts),
+      queue: (message, opts) => {
+        const live = slot.live;
+        if (!live) throw new Error(`Session ${slot.ref.key} is not live`);
+        return live.rpc.queue(message, opts);
+      },
       stats: async (): Promise<SessionStats> => {
         const live = slot.live;
         if (!live) throw new Error(`Session ${slot.ref.key} is not live`);

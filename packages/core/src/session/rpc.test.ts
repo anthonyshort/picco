@@ -450,6 +450,52 @@ describe("RpcSession", () => {
     await proc.kill();
   });
 
+  describe("queued messages", () => {
+    test("queues a follow-up into the running prompt and stays open until it settles", async () => {
+      const proc = new FakeRuntimeProcess({ neverFinish: true });
+      const session = new RpcSession("k", proc);
+      onTestFinished(() => session.kill());
+      let finished = false;
+      const result = session.prompt("do the work").then((text) => {
+        finished = true;
+        return text;
+      });
+      await vi.waitFor(() => expect(proc.prompts).toEqual(["do the work"]));
+      await session.queue("also check the tests");
+      expect(proc.queued).toEqual([{ type: "follow_up", message: "also check the tests" }]);
+      expect(finished).toBe(false);
+      proc.push({ type: "agent_end" });
+      proc.push({ type: "agent_settled" });
+      expect(await result).toBe("(no text response)");
+    });
+
+    test("queues steering messages with the steer option", async () => {
+      const proc = new FakeRuntimeProcess({ neverFinish: true });
+      const session = new RpcSession("k", proc);
+      onTestFinished(() => session.kill());
+      const result = session.prompt("do the work");
+      await vi.waitFor(() => expect(proc.prompts).toEqual(["do the work"]));
+      await session.queue("change direction", { steer: true });
+      expect(proc.queued).toEqual([{ type: "steer", message: "change direction" }]);
+      proc.push({ type: "agent_end" });
+      proc.push({ type: "agent_settled" });
+      await result;
+    });
+
+    test.each(["follow-up", "steering"])(
+      "refuses to queue a %s with no prompt in flight",
+      async () => {
+        const proc = new FakeRuntimeProcess();
+        const session = new RpcSession("k", proc);
+        onTestFinished(() => session.kill());
+        await expect(session.queue("hello", { steer: true })).rejects.toThrow(
+          "no prompt in flight",
+        );
+        expect(proc.queued).toEqual([]);
+      },
+    );
+  });
+
   test("reload uses the registered command without a model prompt", async () => {
     const proc = new FakeRuntimeProcess();
     await new RpcSession("reload", proc).reload();

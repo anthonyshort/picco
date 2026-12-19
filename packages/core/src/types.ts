@@ -288,6 +288,19 @@ export interface SessionInfo {
   lastActiveAt: Date;
 }
 
+/**
+ * How Pi delivers a message queued into a running turn.
+ */
+export interface QueueOptions {
+  /**
+   * Deliver as a steering message: after the current assistant turn finishes its tool calls, before
+   * the next model call. Default: a follow-up, which Pi delivers when the agent has no more tool
+   * calls or steering messages. Both are consumed inside the running turn, so a message queued
+   * after the turn's last model request is dropped when the process ends.
+   */
+  steer?: boolean;
+}
+
 export interface Session {
   /**
    * Schedule resource reload at the next idle boundary, without inference.
@@ -311,6 +324,12 @@ export interface Session {
    * Run a prompt in the session.
    */
   run(prompt: string, opts?: TurnOptions): Turn;
+
+  /**
+   * Queue a message into the session's running turn. Throws when the session is not live or no turn
+   * is in flight — queueing outside a turn would run outside the turn's bookkeeping.
+   */
+  queue(message: string, opts?: QueueOptions): Promise<void>;
 
   /**
    * Get session stats for the session, like number of turns, context used, etc.

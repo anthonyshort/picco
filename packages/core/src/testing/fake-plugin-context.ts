@@ -12,6 +12,7 @@ import type {
   Commands,
   PluginContext,
   RunOptions,
+  QueueOptions,
   Session,
   SessionIdentity,
   SessionInfo,
@@ -101,6 +102,7 @@ interface FakeSessionState {
   turns: number;
   startedAt: Date;
   lastActiveAt: Date;
+  queued: { message: string; steer: boolean }[];
 }
 
 /**
@@ -196,6 +198,7 @@ export function createFakePluginContext(opts: FakePluginContextOptions = {}): Fa
         turns: 0,
         startedAt: new Date(),
         lastActiveAt: new Date(),
+        queued: [],
       };
       // The real session manager creates the session cwd before spawning.
       mkdirSync(state.cwd, { recursive: true });
@@ -215,6 +218,9 @@ export function createFakePluginContext(opts: FakePluginContextOptions = {}): Fa
       cwd: state.cwd,
       run: (prompt: string, turnOpts?: TurnOptions) =>
         runTurn(state.key, prompt, (result) => result, state, turnOpts?.user),
+      queue: async (message: string, queueOpts?: QueueOptions) => {
+        state.queued.push({ message, steer: queueOpts?.steer ?? false });
+      },
       stats: async (): Promise<SessionStats> => ({
         tokens: state.turns > 0 ? tokens : null,
         turns: state.turns,

@@ -61,6 +61,10 @@ export class FakeRuntimeProcess implements RuntimeProcess {
    * Requests received by this process, including extension UI responses.
    */
   readonly requests: JsonObject[] = [];
+  /**
+   * Steering and follow-up messages queued into this process, in arrival order.
+   */
+  readonly queued: { type: "steer" | "follow_up"; message: string }[] = [];
   killed = false;
 
   private exitedFlag = false;
@@ -222,6 +226,17 @@ export class FakeRuntimeProcess implements RuntimeProcess {
           data: {
             commands: [{ name: "picco-reload", description: "Reload", source: "extension" }],
           },
+        });
+        return;
+      case "steer":
+      case "follow_up":
+        this.queued.push({ type: msg.type, message: String(msg.message ?? "") });
+        this.push({
+          type: "response",
+          command: msg.type,
+          id,
+          success: true,
+          data: { disposition: "queued" },
         });
         return;
       case "get_last_assistant_text":

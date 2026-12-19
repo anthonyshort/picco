@@ -16,6 +16,22 @@ conversation. Turns within one session run in order; different sessions run conc
 Plugins receive a namespaced session API. A Telegram plugin and the host can both use `"planning"`
 without sharing a conversation because their sources differ.
 
+## Queue messages into a running turn
+
+A message that arrives while a turn is running can join it instead of waiting for the session:
+
+```ts
+const session = agent.sessions.get("planning");
+await session?.queue("Also run the integration tests"); // follow-up
+await session?.queue("Use the staging database instead", { steer: true }); // steering
+```
+
+Pi delivers a follow-up once the agent has no more tool calls or steering messages, and a steering
+message before its next model call, so the agent can adapt within the same turn. Queueing needs a
+running turn: an idle session throws, because Pi's queue lives only in the running process. A
+message queued after the turn's last model request is dropped when the process ends, so keep the
+record of undelivered messages on your side and treat `queue` as live steering, not storage.
+
 ## Resume interrupted sessions
 
 The Pi process is disposable; its transcript is not. Picco starts the next process in the same
