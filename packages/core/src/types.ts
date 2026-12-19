@@ -3,7 +3,7 @@ import type { PrepareExecutionContext, ExecutionObserver } from "./session/work.
 import type { ExecutionFinalisation } from "./session/execution.js";
 import type { ReloadOperation } from "./session/reload.js";
 import type { McpServerConfig } from "@earendil-works/pi-coding-agent";
-import type { Tool } from "./tools/tool.js";
+import type { ContentBlock, Tool } from "./tools/tool.js";
 import type { McpServerOptions } from "./tools/mcp-server.js";
 import type { Turn, TurnEvent, TurnResult } from "./session/turn.js";
 import type { StructuredTurnResult } from "./session/structured-output.js";
@@ -231,7 +231,19 @@ export interface SessionIdentity {
   display?: string;
 }
 
+/**
+ * An image sent with a message, as base64 data and the media type that names it. Pi resizes an
+ * image that is too large for the provider's inline limit before the model sees it.
+ */
+export type MessageImage = Extract<ContentBlock, { type: "image" }>;
+
 export interface TurnOptions {
+  /**
+   * Images the model sees with this turn's message. The message text alone describes them; attach
+   * one to say "this file", "this screenshot" or "compare these two".
+   */
+  images?: readonly MessageImage[];
+
   /**
    * Abort the turn after this long. The clock starts when the turn leaves the queue, so it covers
    * starting the session worker as well as the model turn. When it fires, the worker is stopped,

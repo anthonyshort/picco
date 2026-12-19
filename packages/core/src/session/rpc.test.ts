@@ -450,6 +450,20 @@ describe("RpcSession", () => {
     await proc.kill();
   });
 
+  test("sends images with the prompt", async () => {
+    const proc = new FakeRuntimeProcess();
+    const session = new RpcSession("k", proc);
+    const images = [{ type: "image", data: "aGVsbG8=", mimeType: "image/png" }] as const;
+    expect(await session.prompt("what is this?", { images })).toBe("echo: what is this?");
+    expect(proc.requests[0]).toMatchObject({ type: "prompt", images: [...images] });
+  });
+
+  test("omits images from a prompt that has none", async () => {
+    const proc = new FakeRuntimeProcess();
+    await new RpcSession("k", proc).prompt("hello");
+    expect(proc.requests[0]).not.toHaveProperty("images");
+  });
+
   describe("queued messages", () => {
     test("queues a follow-up into the running prompt and stays open until it settles", async () => {
       const proc = new FakeRuntimeProcess({ neverFinish: true });

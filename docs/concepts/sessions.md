@@ -16,6 +16,23 @@ conversation. Turns within one session run in order; different sessions run conc
 Plugins receive a namespaced session API. A Telegram plugin and the host can both use `"planning"`
 without sharing a conversation because their sources differ.
 
+## Attach images to a turn
+
+A turn can carry images beside its text, so the agent sees what a message describes:
+
+```ts
+agent.sessions.run("planning", "What is in this screenshot?", {
+  images: [{ type: "image", data: base64Png, mimeType: "image/png" }],
+});
+```
+
+`agent.run()` and `ctx.run()` take `images` too. Images belong to the turn that submits them and
+Picco keeps no copy, so a later turn in the same session has the conversation but not the picture.
+Attach the image again when it still matters.
+
+Only images travel this way. Hand the agent a path for any other file and let it read the file.
+Pi resizes an image that is too large for the provider's inline limit before the model sees it.
+
 ## Queue messages into a running turn
 
 A message that arrives while a turn is running can join it instead of waiting for the session:

@@ -612,6 +612,43 @@ describe("SessionManager", () => {
     await expect(sessions.get("chat")!.queue("hello")).rejects.toThrow("no prompt in flight");
   });
 
+  test("sends images with a session turn's prompt", async () => {
+    const runtime = new FakeRuntime();
+    const sessions = manager(runtime).namespace("telegram");
+    const images = [{ type: "image", data: "aGVsbG8=", mimeType: "image/png" }] as const;
+
+    await sessions.run("chat", "what is this?", { images });
+
+    expect(runtime.spawns[0]!.process.requests[0]).toMatchObject({
+      type: "prompt",
+      message: "what is this?",
+      images: [...images],
+    });
+  });
+
+  test("sends images with a one-shot turn's prompt", async () => {
+    const runtime = new FakeRuntime();
+    const mgr = manager(runtime);
+    const images = [{ type: "image", data: "aGVsbG8=", mimeType: "image/png" }] as const;
+
+    await mgr.runOnce("cron", "what is this?", { images });
+
+    expect(runtime.spawns[0]!.process.requests[0]).toMatchObject({
+      type: "prompt",
+      message: "what is this?",
+      images: [...images],
+    });
+  });
+
+  test("leaves a prompt without images bare", async () => {
+    const runtime = new FakeRuntime();
+    const sessions = manager(runtime).namespace("telegram");
+
+    await sessions.run("chat", "hello");
+
+    expect(runtime.spawns[0]!.process.requests[0]).not.toHaveProperty("images");
+  });
+
   test("list() is scoped per namespace; runtime.list() sees everything", async () => {
     const runtime = new FakeRuntime();
     const mgr = manager(runtime);

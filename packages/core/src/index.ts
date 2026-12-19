@@ -18,6 +18,7 @@ export type {
   CommandContext,
   Commands,
   Logger,
+  MessageImage,
   PiOptions,
   Plugin,
   PluginContext,
