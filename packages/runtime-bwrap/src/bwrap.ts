@@ -429,8 +429,16 @@ export function buildSessionArgs(options: BwrapOptions, spec: SpawnRequest): str
     }
   }
 
+  // The transcript lives wherever the session asked for it, which may be outside its working
+  // directory. Pi writes it from inside the sandbox, so it is mounted read-write, and no other
+  // mount may cover it.
+  const sessionDir = spec.sessionDir ?? spec.cwd;
+  const transcriptMount: SessionMount[] =
+    sessionDir === spec.cwd ? [] : [{ source: sessionDir, mode: "rw" }];
+
   const reserved = [
     ...protectedPaths,
+    ...transcriptMount.map((mount) => resolveMountTarget(spec.cwd, mount)),
     ...[...mounts, ...resourceMounts].map((mount) => resolveMountTarget(spec.cwd, mount)),
   ];
   const sessionMounts = spec.mounts ?? [];
@@ -447,7 +455,12 @@ export function buildSessionArgs(options: BwrapOptions, spec: SpawnRequest): str
 
   if (options.agentDir) mounts.unshift({ source: options.agentDir, mode: "rw" });
 
-  const args = buildBwrapArgs(spec.cwd, [...mounts, ...sessionMounts, ...resourceMounts]);
+  const args = buildBwrapArgs(spec.cwd, [
+    ...mounts,
+    ...transcriptMount,
+    ...sessionMounts,
+    ...resourceMounts,
+  ]);
 
   // Build pi --mode rpc CLI args.
   args.push("pi", "--mode", "rpc");
@@ -479,10 +492,12 @@ export function buildSessionArgs(options: BwrapOptions, spec: SpawnRequest): str
   // pi starts fresh. Omitting it makes pi begin a new session, leaving prior transcripts on disk.
   if (spec.resume !== false) args.push("--continue");
 
-  // Write the transcript flat in the session dir (which bwrap mounts read-write, so it persists
-  // on the host across respawns). pi's default nests it under a mangled encoding of the absolute
-  // cwd ({agentDir}/sessions/--<encoded-cwd>--/); that per-cwd namespacing is redundant here.
-  args.push("--session-dir", spec.cwd);
+  // Write the transcript flat in the session's directory (which bwrap mounts read-write, so it
+  // persists on the host across respawns). pi's default nests it under a mangled encoding of the
+  // absolute cwd ({agentDir}/sessions/--<encoded-cwd>--/); that per-cwd namespacing is redundant
+  // here. A session may keep its transcript outside its working directory, so the caches and
+  // clones the agent leaves behind are not mixed in with the conversation.
+  args.push("--session-dir", sessionDir);
 
   return args;
 }

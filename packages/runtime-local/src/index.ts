@@ -220,10 +220,10 @@ export function buildPiArgs(spec: SpawnRequest): string[] {
   // pi starts fresh. Omitting it makes pi begin a new session, leaving prior transcripts on disk.
   if (spec.resume !== false) args.push("--continue");
 
-  // Write the transcript flat in the session dir. pi's default nests it under a mangled
+  // Write the transcript flat in the session's directory. pi's default nests it under a mangled
   // encoding of the absolute cwd ({agentDir}/sessions/--<encoded-cwd>--/); that per-cwd
   // namespacing is redundant here since every session already has its own dir.
-  args.push("--session-dir", spec.cwd);
+  args.push("--session-dir", spec.sessionDir ?? spec.cwd);
 
   return args;
 }

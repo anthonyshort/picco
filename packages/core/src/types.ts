@@ -73,6 +73,13 @@ export interface SpawnRequest {
    */
   cwd: string;
   /**
+   * Host directory for this session's transcript, which a runtime writes transcripts to instead of
+   * the working directory. Defaults to the working directory. One directory per session: pi's
+   * `--continue` reopens the newest transcript it finds there. It must be reachable from wherever
+   * the session runs.
+   */
+  sessionDir?: string;
+  /**
    * Host-selected mounts for this worker. Runtimes that cannot honour them should reject the spawn.
    */
   mounts?: readonly SessionMount[];
@@ -196,6 +203,14 @@ export interface SessionOptions {
    * Override the working directory. Default: {dataDir}/{name}/sessions/{source}/{key}.
    */
   cwd?: string;
+
+  /**
+   * Write this session's transcript somewhere other than its working directory, which keeps a
+   * session's files out of whatever the agent works in. Give each session its own directory,
+   * because pi resumes the newest transcript it finds there. The directory must be reachable from
+   * where the session runs. Default: the working directory.
+   */
+  sessionDir?: string;
 
   /**
    * Additional mounts when the session worker starts. A live worker's mounts cannot be changed.
