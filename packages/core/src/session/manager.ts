@@ -489,6 +489,7 @@ export class SessionManager {
           async () => {
             const live = await this.ensureLive(slot, {
               cwd: opts.cwd ?? this.opts.paths.runCwd(id),
+              sessionDir: opts.sessionDir,
               pi: opts.pi,
               env: opts.env,
               tools: opts.tools,
@@ -918,6 +919,7 @@ export class SessionManager {
     const prepared = Promise.withResolvers<void>();
     slot.acquisition = prepared.promise;
     const cwd = opts?.cwd ?? this.defaultCwd(slot.ref);
+    const sessionDir = opts?.sessionDir;
     const resume = !slot.freshNextSpawn;
     slot.freshNextSpawn = false;
     slot.released = false;
@@ -925,6 +927,7 @@ export class SessionManager {
       const rpc = await this.spawn({
         ref: slot.ref,
         cwd,
+        sessionDir,
         pi: opts?.pi,
         env: opts?.env,
         tools: opts?.tools,
@@ -963,6 +966,7 @@ export class SessionManager {
   private async spawn(info: {
     ref: SessionRef;
     cwd: string;
+    sessionDir?: string;
     pi?: Partial<PiOptions>;
     env?: Record<string, string>;
     tools?: Tool[];
@@ -973,6 +977,7 @@ export class SessionManager {
     onSpawn: (rpc: RpcSession) => void;
   }): Promise<RpcSession> {
     await mkdir(info.cwd, { recursive: true });
+    if (info.sessionDir) await mkdir(info.sessionDir, { recursive: true });
     info.check();
     const { ref } = info;
     await this.opts.prepareSession?.({ ref, cwd: info.cwd });
@@ -994,6 +999,7 @@ export class SessionManager {
     const spec: SpawnRequest = {
       ref,
       cwd: info.cwd,
+      ...(info.sessionDir ? { sessionDir: info.sessionDir } : {}),
       // A setup-provided env is the complete host-contributed child env (the fold's output, e.g. a
       // gateway's per-session token); the base + per-session merge is the bare-manager fallback.
       // Ambient host env is layered on by the runtime; the bridge token rides `bridge.token`.

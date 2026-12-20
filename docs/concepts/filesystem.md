@@ -39,6 +39,11 @@ Under `bwrap()`, the session directory is also the sandbox's `$HOME` and only wr
 per-session location by default. Under `local()`, Pi uses the directory as its working directory
 but retains the operator's real `$HOME`.
 
+A session can ask for its transcript to live somewhere else, which keeps the conversation apart
+from whatever the agent works in: caches, clones and downloads stay in the working directory while
+the transcript sits beside it. The directory has to be reachable from the session, since Pi writes
+to it from there.
+
 ## One-shot work
 
 `agent.run()` and `ctx.run()` use generated directories under `sessions/host/`. Their Pi process is

@@ -379,6 +379,27 @@ describe("buildSessionArgs", () => {
     expect(piArgs[piArgs.indexOf("--session-dir") + 1]).toBe(s.cwd);
   });
 
+  it("writes the transcript to the session directory when the host asks for one", () => {
+    const s = spec({ sessionDir: "/srv/sessions/42" });
+    const args = buildSessionArgs({}, s);
+    const piArgs = args.slice(args.indexOf("pi"));
+    expect(piArgs[piArgs.indexOf("--session-dir") + 1]).toBe("/srv/sessions/42");
+    // Pi writes it from inside the sandbox, so the directory is mounted read-write.
+    expect(bindFor(args, "/srv/sessions/42")).toEqual([
+      "--bind",
+      "/srv/sessions/42",
+      "/srv/sessions/42",
+    ]);
+  });
+
+  it("keeps the transcript in the working directory unless a session directory is given", () => {
+    const s = spec();
+    const args = buildSessionArgs({}, s);
+    const piArgs = args.slice(args.indexOf("pi"));
+    expect(piArgs[piArgs.indexOf("--session-dir") + 1]).toBe(s.cwd);
+    expect(bindFor(args, s.cwd)).toEqual(["--bind", s.cwd, s.cwd]);
+  });
+
   it("no spec.env value ever appears in the built argv", () => {
     const s = spec({
       env: { GH_TOKEN: "tok-sekret-9000", ANTHROPIC_API_KEY: "sk-live-secret" },
