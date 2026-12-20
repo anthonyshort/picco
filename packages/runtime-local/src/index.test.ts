@@ -384,6 +384,11 @@ describe("buildPiArgs", () => {
     expect(args[args.indexOf("--session-dir") + 1]).toBe(cwd);
   });
 
+  it("writes the transcript to the session directory when the host asks for one", () => {
+    const args = buildPiArgs(makeSpec({ sessionDir: "/srv/sessions/42" }));
+    expect(args[args.indexOf("--session-dir") + 1]).toBe("/srv/sessions/42");
+  });
+
   it("resumes the prior conversation by default", () => {
     expect(buildPiArgs(makeSpec())).toContain("--continue");
     expect(buildPiArgs(makeSpec({ resume: true }))).toContain("--continue");

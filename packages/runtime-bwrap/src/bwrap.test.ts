@@ -400,6 +400,13 @@ describe("buildSessionArgs", () => {
     expect(bindFor(args, s.cwd)).toEqual(["--bind", s.cwd, s.cwd]);
   });
 
+  it("refuses a session mount that overlaps the transcript directory", () => {
+    const s = spec({ sessionDir: "/srv/sessions/42" });
+    expect(() =>
+      buildSessionArgs({}, { ...s, mounts: [{ source: "/srv/sessions/42/cache", mode: "rw" }] }),
+    ).toThrow("overlaps an existing or protected mount");
+  });
+
   it("no spec.env value ever appears in the built argv", () => {
     const s = spec({
       env: { GH_TOKEN: "tok-sekret-9000", ANTHROPIC_API_KEY: "sk-live-secret" },

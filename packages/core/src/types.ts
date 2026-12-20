@@ -74,8 +74,9 @@ export interface SpawnRequest {
   cwd: string;
   /**
    * Host directory for this session's transcript, which a runtime writes transcripts to instead of
-   * the working directory. It must be reachable from wherever the session runs. A runtime that
-   * cannot place transcripts elsewhere ignores it.
+   * the working directory. Defaults to the working directory. One directory per session: pi's
+   * `--continue` reopens the newest transcript it finds there. It must be reachable from wherever
+   * the session runs.
    */
   sessionDir?: string;
   /**
@@ -205,8 +206,9 @@ export interface SessionOptions {
 
   /**
    * Write this session's transcript somewhere other than its working directory, which keeps a
-   * session's files out of whatever the agent works in. The directory must be reachable from where
-   * the session runs. Default: the working directory.
+   * session's files out of whatever the agent works in. Give each session its own directory,
+   * because pi resumes the newest transcript it finds there. The directory must be reachable from
+   * where the session runs. Default: the working directory.
    */
   sessionDir?: string;
 

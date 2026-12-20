@@ -429,8 +429,16 @@ export function buildSessionArgs(options: BwrapOptions, spec: SpawnRequest): str
     }
   }
 
+  // The transcript lives wherever the session asked for it, which may be outside its working
+  // directory. Pi writes it from inside the sandbox, so it is mounted read-write, and no other
+  // mount may cover it.
+  const sessionDir = spec.sessionDir ?? spec.cwd;
+  const transcriptMount: SessionMount[] =
+    sessionDir === spec.cwd ? [] : [{ source: sessionDir, mode: "rw" }];
+
   const reserved = [
     ...protectedPaths,
+    ...transcriptMount.map((mount) => resolveMountTarget(spec.cwd, mount)),
     ...[...mounts, ...resourceMounts].map((mount) => resolveMountTarget(spec.cwd, mount)),
   ];
   const sessionMounts = spec.mounts ?? [];
@@ -446,12 +454,6 @@ export function buildSessionArgs(options: BwrapOptions, spec: SpawnRequest): str
   }
 
   if (options.agentDir) mounts.unshift({ source: options.agentDir, mode: "rw" });
-
-  // The transcript lives wherever the session asked for it, which may be outside its working
-  // directory. Pi writes it from inside the sandbox, so it has to be mounted read-write.
-  const sessionDir = spec.sessionDir ?? spec.cwd;
-  const transcriptMount: SessionMount[] =
-    sessionDir === spec.cwd ? [] : [{ source: sessionDir, mode: "rw" }];
 
   const args = buildBwrapArgs(spec.cwd, [
     ...mounts,
