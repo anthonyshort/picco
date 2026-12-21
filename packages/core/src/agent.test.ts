@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, expectTypeOf, test, vi } from 
 import * as z from "zod";
 import { FakeRuntime, type FakeSpawn } from "./testing/index.js";
 import { createAgent } from "./agent.js";
+import { StructuredOutputMissingError } from "./session/structured-output.js";
 import { tool } from "./tools/tool.js";
 import type {
   AgentConfig,
@@ -728,14 +729,9 @@ describe("createAgent", () => {
       });
 
       test.each([
-        { name: "missing", args: [], message: "without a valid structured output" },
-        { name: "invalid", args: [{ output: 2 }], message: "without a valid structured output" },
-        {
-          name: "duplicate",
-          args: [{ output: "first" }, { output: "second" }],
-          message: "more than once",
-        },
-      ])("rejects $name output as an execution failure", async ({ args, message }) => {
+        { name: "missing", args: [] },
+        { name: "invalid", args: [{ output: 2 }] },
+      ])("rejects $name output as an execution failure", async ({ args }) => {
         const reply = Promise.withResolvers<string>();
         const outcomes: string[] = [];
         const { agent, runtime } = agentWith({
@@ -763,8 +759,43 @@ describe("createAgent", () => {
           reply.resolve("Done");
         }
 
-        await expect(turn).rejects.toThrow(message);
+        await expect(turn).rejects.toThrowError(StructuredOutputMissingError);
         expect(outcomes).toEqual(["error"]);
+        expect(runtime.spawns[0]!.process.killed).toBe(true);
+      });
+
+      test("keeps the first result when the worker submits twice", async () => {
+        const reply = Promise.withResolvers<string>();
+        const outcomes: string[] = [];
+        const { agent, runtime } = agentWith({
+          runtime: new FakeRuntime({ reply: () => reply.promise }),
+          plugins: [
+            {
+              name: "finish",
+              finaliseExecution: ({ outcome }) => {
+                outcomes.push(outcome.status);
+              },
+            },
+          ],
+        });
+        await agent.start({ handleSignals: false });
+        const turn = agent.runStructured("Submit the result", { schema: z.string() });
+        try {
+          await vi.waitFor(() => expect(runtime.spawns).toHaveLength(1));
+          const [spawn] = runtime.spawns;
+          const first = await callBridge(bridgeOf(spawn), "structured_output", { output: "first" });
+          expect(await first.json()).toMatchObject({ isError: false });
+          // The second is refused to the model, and does not take the first with it.
+          const second = await callBridge(bridgeOf(spawn), "structured_output", {
+            output: "second",
+          });
+          expect(await second.json()).toMatchObject({ isError: true });
+        } finally {
+          reply.resolve("Done");
+        }
+
+        expect(await turn).toMatchObject({ text: "Done", output: "first" });
+        expect(outcomes).toEqual(["success"]);
         expect(runtime.spawns[0]!.process.killed).toBe(true);
       });
 
