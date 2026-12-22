@@ -3,6 +3,7 @@ import type { ExecutionWork } from "./work.js";
 import * as z from "zod";
 import type { RpcCommand, RpcResponse } from "@earendil-works/pi-coding-agent";
 import { parseJsonl, JsonlWriter, type JsonObject } from "./jsonl.js";
+import { createUsageReader } from "./usage.js";
 import { silentLogger } from "../utils/logger.js";
 import type { Logger, MessageImage, QueueOptions, RuntimeProcess } from "../types.js";
 import type { TurnEvent } from "./turn.js";
@@ -14,25 +15,6 @@ const REQUEST_TIMEOUT_MS = 10_000;
 const AssistantEndSchema = z.object({
   type: z.literal("message_end"),
   message: z.object({ role: z.literal("assistant"), stopReason: z.string() }),
-});
-
-/**
- * What one assistant response used. Pi sends the counts on the final message of every response,
- * whether or not the provider priced it.
- */
-const AssistantUsageSchema = z.object({
-  type: z.literal("message_end"),
-  message: z.object({
-    role: z.literal("assistant"),
-    model: z.string().min(1),
-    usage: z.object({
-      input: z.number().int().nonnegative(),
-      output: z.number().int().nonnegative(),
-      cacheRead: z.number().int().nonnegative(),
-      cacheWrite: z.number().int().nonnegative(),
-      cost: z.object({ total: z.number().nonnegative() }).optional(),
-    }),
-  }),
 });
 
 /**
@@ -103,6 +85,7 @@ export class RpcSession {
   private readonly stderrLines: string[] = [];
   private readonly requestTimeoutMs: number;
   private requestId = 0;
+  private readonly readUsage = createUsageReader();
   private dead = false;
   private promptInFlight = false;
   private promptFailure: Error | undefined;
@@ -385,6 +368,8 @@ export class RpcSession {
   }
 
   private observeWorker(msg: JsonObject): void {
+    // Read before the check, so the reader knows the last model between prompts.
+    const usage = this.readUsage(msg);
     if (!this.work) {
       return;
     }
@@ -424,21 +409,9 @@ export class RpcSession {
           details: custom.data.details,
         });
       }
-      const usage = AssistantUsageSchema.safeParse(msg);
-      if (usage.success) {
-        const { model, usage: counts } = usage.data.message;
-        this.work.emit({
-          type: "usage",
-          usage: {
-            model,
-            input: counts.input,
-            output: counts.output,
-            cacheRead: counts.cacheRead,
-            cacheWrite: counts.cacheWrite,
-            cost: counts.cost?.total ?? null,
-          },
-        });
-      }
+    }
+    if (usage) {
+      this.work.emit({ type: "usage", usage });
     }
   }
 

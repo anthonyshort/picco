@@ -2,26 +2,64 @@ import type { Logger } from "../types.js";
 import type { ExecutionRef } from "./execution.js";
 
 /**
- * What one model call used, as the provider reported it on its final message.
+ * Where a model call's usage was reported. `other` is a usage entry an extension recorded for a
+ * call of its own.
+ */
+export const MODEL_CALL_TYPES = ["response", "compaction", "cache-warm", "tool", "other"] as const;
+export type ModelCallType = (typeof MODEL_CALL_TYPES)[number];
+
+/**
+ * What one model call used, as Pi reported it.
  */
 export interface ModelUsage {
+  call: ModelCallType;
   /**
-   * The model that answered, named the way the provider names it.
+   * Pi's compaction and tool events name no model, so those carry the provider and model of the
+   * session's last response, or null before the first one.
    */
-  model: string;
+  provider: string | null;
+  /**
+   * The model that was asked for.
+   */
+  model: string | null;
+  /**
+   * The model the provider says answered, when it names one.
+   */
+  responseModel: string | null;
   input: number;
   output: number;
   cacheRead: number;
   cacheWrite: number;
   /**
+   * The part of `output` spent on reasoning, or null when not reported.
+   */
+  reasoning: number | null;
+  /**
    * The provider's price for the call, or null when it reported none.
    */
   cost: number | null;
+  thinkingLevel: string | null;
+  /**
+   * Why the response ended, such as `stop`, `error` or `aborted`.
+   */
+  stopReason: string | null;
+  /**
+   * The provider's own error text. It can quote the request, so treat it as session content.
+   */
+  errorMessage: string | null;
+  /**
+   * When the request started, in epoch milliseconds.
+   */
+  startedAt: number | null;
+  /**
+   * The tool that made the calls, for `tool` usage.
+   */
+  tool: string | null;
 }
 
 /**
- * Unbuffered worker events available to execution observers. One `usage` event arrives per
- * assistant response, so a caller can attribute every model call.
+ * Unbuffered worker events available to execution observers. A `usage` event arrives for each call
+ * Pi reports counts for. A subagent's own calls are only seen as far as its tool reports them.
  */
 export type WorkerEvent =
   | { type: "agent_start" }
