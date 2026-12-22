@@ -1,4 +1,4 @@
-import { ExecutionWork, type ExecutionHold } from "./work.js";
+import { ExecutionWork, type ExecutionHold, type ModelUsage } from "./work.js";
 import { setImmediate } from "node:timers/promises";
 import { describe, expect, test, vi, onTestFinished } from "vitest";
 import { FakeRuntimeProcess } from "../testing/index.js";
@@ -206,6 +206,55 @@ describe("RpcSession", () => {
       expect(await result).toBe("final reply");
       work.close();
       await session.kill();
+    });
+
+    test("reports usage once per assistant response that carries it", async () => {
+      const seen: ModelUsage[] = [];
+      const work = new ExecutionWork(
+        { id: "usage", session: { source: "test", key: "k" } },
+        new AbortController().signal,
+        [
+          () => ({
+            onEvent(event) {
+              if (event.type === "usage") seen.push(event.usage);
+            },
+          }),
+        ],
+      );
+      const proc = new FakeRuntimeProcess({ reply: () => "final reply" });
+      const session = new RpcSession("k", proc);
+      onTestFinished(async () => {
+        work.close();
+        await session.kill();
+      });
+      const result = session.prompt("go", { work, timeoutMs: 1000 });
+      proc.push({
+        type: "message_end",
+        message: {
+          role: "assistant",
+          stopReason: "toolUse",
+          model: "gpt-6.1-terra",
+          usage: { input: 12, output: 30, cacheRead: 900, cacheWrite: 4, cost: { total: 0.01 } },
+        },
+      });
+      // A response without counts, and a custom message, report nothing.
+      proc.push({ type: "message_end", message: { role: "assistant", stopReason: "stop" } });
+      proc.push({
+        type: "message_end",
+        message: { role: "custom", customType: "task", details: {} },
+      });
+      proc.push({ type: "agent_settled" });
+      expect(await result).toBe("final reply");
+      expect(seen).toEqual([
+        {
+          model: "gpt-6.1-terra",
+          input: 12,
+          output: 30,
+          cacheRead: 900,
+          cacheWrite: 4,
+          cost: 0.01,
+        },
+      ]);
     });
 
     test("retrieves final text again when a continuation settles during retrieval", async () => {

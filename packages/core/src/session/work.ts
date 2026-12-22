@@ -2,14 +2,34 @@ import type { Logger } from "../types.js";
 import type { ExecutionRef } from "./execution.js";
 
 /**
- * Unbuffered worker events available to execution observers.
+ * What one model call used, as the provider reported it on its final message.
+ */
+export interface ModelUsage {
+  /**
+   * The model that answered, named the way the provider names it.
+   */
+  model: string;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  /**
+   * The provider's price for the call, or null when it reported none.
+   */
+  cost: number | null;
+}
+
+/**
+ * Unbuffered worker events available to execution observers. One `usage` event arrives per
+ * assistant response, so a caller can attribute every model call.
  */
 export type WorkerEvent =
   | { type: "agent_start" }
   | { type: "agent_settled" }
   | { type: "tool_start"; tool: string; toolCallId: string; args: unknown }
   | { type: "tool_end"; tool: string; toolCallId: string; isError: boolean; result: unknown }
-  | { type: "custom_message"; customType: string; details: unknown };
+  | { type: "custom_message"; customType: string; details: unknown }
+  | { type: "usage"; usage: ModelUsage };
 
 /**
  * Work that must finish before its execution loses tool authority.
