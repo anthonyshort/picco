@@ -58,5 +58,6 @@ export type {
   ExecutionHold,
   PrepareExecutionContext,
   ExecutionObserver,
+  ModelUsage,
   WorkerEvent,
 } from "./session/work.js";

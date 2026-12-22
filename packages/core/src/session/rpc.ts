@@ -17,6 +17,25 @@ const AssistantEndSchema = z.object({
 });
 
 /**
+ * What one assistant response used. Pi sends the counts on the final message of every response,
+ * whether or not the provider priced it.
+ */
+const AssistantUsageSchema = z.object({
+  type: z.literal("message_end"),
+  message: z.object({
+    role: z.literal("assistant"),
+    model: z.string().min(1),
+    usage: z.object({
+      input: z.number().int().nonnegative(),
+      output: z.number().int().nonnegative(),
+      cacheRead: z.number().int().nonnegative(),
+      cacheWrite: z.number().int().nonnegative(),
+      cost: z.object({ total: z.number().nonnegative() }).optional(),
+    }),
+  }),
+});
+
+/**
  * Structured pi-subagents tool metadata exposed by Pi's existing RPC events.
  */
 const SubagentArgsSchema = z.object({
@@ -403,6 +422,21 @@ export class RpcSession {
           type: "custom_message",
           customType: custom.data.customType,
           details: custom.data.details,
+        });
+      }
+      const usage = AssistantUsageSchema.safeParse(msg);
+      if (usage.success) {
+        const { model, usage: counts } = usage.data.message;
+        this.work.emit({
+          type: "usage",
+          usage: {
+            model,
+            input: counts.input,
+            output: counts.output,
+            cacheRead: counts.cacheRead,
+            cacheWrite: counts.cacheWrite,
+            cost: counts.cost?.total ?? null,
+          },
         });
       }
     }
