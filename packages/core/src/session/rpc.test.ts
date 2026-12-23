@@ -245,8 +245,9 @@ describe("RpcSession", () => {
       });
       proc.push({ type: "agent_settled" });
       expect(await result).toBe("final reply");
-      expect(seen).toEqual([
+      expect(seen).toMatchObject([
         {
+          call: "response",
           model: "gpt-6.1-terra",
           input: 12,
           output: 30,
