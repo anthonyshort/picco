@@ -1,0 +1,42 @@
+{
+  "name": "@picco-agent/plugin-r2",
+  "version": "0.1.0",
+  "description": "Picco plugin: publish public file snapshots to Cloudflare R2",
+  "homepage": "https://github.com/picco-agent/picco/tree/main/packages/plugin-r2",
+  "bugs": {
+    "url": "https://github.com/picco-agent/picco/issues"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/picco-agent/picco.git",
+    "directory": "packages/plugin-r2"
+  },
+  "files": [
+    "dist/"
+  ],
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "rimraf dist && tsc -p tsconfig.build.json",
+    "prepare": "pnpm build"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1000.0",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@picco-agent/core": "workspace:*"
+  },
+  "peerDependencies": {
+    "@picco-agent/core": "workspace:>=0.7.0 <1.0.0"
+  }
+}
