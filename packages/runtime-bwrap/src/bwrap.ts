@@ -72,11 +72,32 @@ function findOnHostPath(bin: string): string | undefined {
  */
 export type MountEntry = string | SessionMount;
 
+/**
+ * A Pi profile of its own for each session, in place of sharing `agentDir` read-write.
+ */
+export interface SessionAgentDir {
+  /**
+   * Create the session's profile and resolve to its absolute path. Called before every spawn. The
+   * directory is mounted read-write, so a new one each time keeps a session's writes from later
+   * ones.
+   */
+  create: (spec: SpawnRequest) => string | Promise<string>;
+  /**
+   * Names of `agentDir` entries that appear read-only in every profile. Missing ones are skipped.
+   */
+  shared: string[];
+}
+
 export interface BwrapOptions {
   /**
    * Existing absolute Pi profile directory, mounted read-write. Session overrides stay in `.pi/`.
    */
   agentDir?: string;
+  /**
+   * Give each session its own profile. `agentDir` is then only the source of the shared entries: no
+   * session or command can write it, and `exec` commands get no profile from it.
+   */
+  sessionAgentDir?: SessionAgentDir;
   /**
    * Host env var names forwarded into the sandbox (e.g. ANTHROPIC_API_KEY).
    */
@@ -105,6 +126,14 @@ export function bwrap(options: BwrapOptions = {}): Runtime {
     if (!path.isAbsolute(options.agentDir)) throw new Error("agentDir must be an absolute path");
     options = { ...options, agentDir: realpathSync(options.agentDir) };
   }
+  const { sessionAgentDir } = options;
+  if (sessionAgentDir) {
+    if (!options.agentDir) throw new Error("sessionAgentDir requires agentDir");
+    for (const name of sessionAgentDir.shared) {
+      if (name !== path.basename(name) || ["", ".", ".."].includes(name))
+        throw new Error(`Shared agentDir entry must be a single file or directory name: ${name}`);
+    }
+  }
   return {
     name: "bwrap",
 
@@ -127,12 +156,15 @@ export function bwrap(options: BwrapOptions = {}): Runtime {
 
     async spawn(spec: SpawnRequest): Promise<RuntimeProcess> {
       // Write pi's config files to the workspace before spawning.
-      const args = buildSessionArgs(options, spec);
-      const env = buildSpawnEnv(options, spec.cwd, spec.env);
+      const session = sessionAgentDir
+        ? await createSessionOptions(options, sessionAgentDir, spec)
+        : options;
+      const args = buildSessionArgs(session, spec);
+      const env = buildSpawnEnv(session, spec.cwd, spec.env);
       writeSessionConfig(
         spec,
-        path.join(spec.cwd, options.agentDir ? ".pi" : ".pi/agent"),
-        !!options.agentDir,
+        path.join(spec.cwd, session.agentDir ? ".pi" : ".pi/agent"),
+        !!session.agentDir,
       );
       const child = spawn(BWRAP, args, {
         stdio: ["pipe", "pipe", "pipe"],
@@ -143,16 +175,74 @@ export function bwrap(options: BwrapOptions = {}): Runtime {
 
     async exec(opts: RuntimeExecOptions): Promise<string> {
       const mounts = normalizeMounts(options.mounts);
-      if (options.agentDir) mounts.unshift({ source: options.agentDir, mode: "rw" });
+      // A command belongs to no session, so with per-session profiles it has none.
+      let profile: BwrapOptions = options;
+      if (sessionAgentDir) {
+        assertUnwritable(options.agentDir!, sessionAgentDir.shared, [
+          ...mounts,
+          { source: opts.cwd, mode: "rw" },
+        ]);
+        profile = { ...options, agentDir: undefined };
+      }
+      if (profile.agentDir) mounts.unshift({ source: profile.agentDir, mode: "rw" });
       const args = buildBwrapArgs(opts.cwd, mounts);
       args.push("sh", "-c", opts.command);
 
       return execCollect(BWRAP, args, {
-        env: buildSpawnEnv(options, opts.cwd),
+        env: buildSpawnEnv(profile, opts.cwd),
         timeoutMs: opts.timeoutMs,
       });
     },
   };
+}
+
+/**
+ * The options for one session with a profile of its own: the new directory takes the place of
+ * `agentDir`, and the shared entries are mounted into it read-only.
+ */
+async function createSessionOptions(
+  options: BwrapOptions,
+  { create, shared }: SessionAgentDir,
+  spec: SpawnRequest,
+): Promise<BwrapOptions> {
+  const source = options.agentDir!;
+  const created = await create(spec);
+  if (!path.isAbsolute(created)) throw new Error("A session agentDir must be an absolute path");
+  const agentDir = realpathSync(created);
+  if (containsPath(source, agentDir) || containsPath(agentDir, source))
+    throw new Error("A session agentDir must be separate from the shared agentDir");
+  const mounts = normalizeMounts(options.mounts);
+  assertUnwritable(source, shared, [
+    ...mounts,
+    ...(spec.mounts ?? []),
+    { source: spec.cwd, mode: "rw" },
+    { source: spec.sessionDir ?? spec.cwd, mode: "rw" },
+  ]);
+  for (const name of shared) {
+    const entry = path.join(source, name);
+    if (!existsSync(entry)) continue;
+    const target = path.join(agentDir, name);
+    // bwrap would follow a link left at the target and mount somewhere else.
+    if (lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink())
+      throw new Error(`Session agentDir entry must not be a symlink: ${target}`);
+    mounts.push({ source: entry, target, mode: "ro" });
+  }
+  return { ...options, agentDir, mounts };
+}
+
+/**
+ * Reject any writable mount that reaches the shared profile, or a file one of its shared entries
+ * links to.
+ */
+function assertUnwritable(agentDir: string, shared: string[], mounts: SessionMount[]): void {
+  const entries = shared.map((name) => path.join(agentDir, name)).filter((p) => existsSync(p));
+  const guarded = [agentDir, ...entries.map((p) => realpathSync(p))];
+  for (const mount of mounts) {
+    if (mount.mode !== "rw" || !existsSync(mount.source)) continue;
+    const source = realpathSync(mount.source);
+    if (guarded.some((p) => containsPath(p, source) || containsPath(source, p)))
+      throw new Error(`Writable mount ${mount.source} would expose the shared agentDir`);
+  }
 }
 
 /**

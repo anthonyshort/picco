@@ -104,6 +104,44 @@ child transcript defaults use `{session}/subagents`, and each worker reads its o
 `{session}/.picco/bridge.json`. In-process subagents still share the parent's filesystem and identity.
 No bridge environment variable is needed. Omitting `agentDir` keeps the default per-session profile.
 
+## Keep the shared profile read-only
+
+A shared profile is writable by every worker. A worker can change the credentials, settings and
+packages that later workers load, and any host process that reads the profile. To prevent that, give
+each session a profile of its own:
+
+```ts
+runtime: bwrap({
+  agentDir: "/srv/assistant/pi",
+  sessionAgentDir: {
+    shared: ["settings.json", "models.json", "mcp.json", "skills", "extensions", "npm"],
+    create: async (spec) => {
+      const directory = await mkdtemp("/srv/assistant/sessions-pi/");
+      await writeSignIns(directory, spec);
+      return directory;
+    },
+  },
+});
+```
+
+`writeSignIns` is your code. The runtime calls `create` before every spawn, mounts the directory it
+returns read-write and mounts the `shared` entries of `agentDir` into it read-only. The rest of
+`agentDir` is not mounted, and a writable mount that reaches it is rejected. Commands run through
+`exec` get no profile.
+
+The host owns everything else:
+
+- **Sign-ins.** Copy what the session may use into `auth.json` and `mcp-auth.json`, without refresh
+  tokens. Do the refreshing in the host and rewrite the files while the session runs; Pi reads them
+  again when they change. Pi tries to refresh an OAuth sign-in within five minutes of its `expires`,
+  so set that far in the future in the copy.
+- **Safe writes.** The session can write its directory, so never follow what is there: write a new
+  file with an exclusive create, then rename it over the old one.
+- **Cleanup.** Remove the directory when the worker exits. A reused directory carries one worker's
+  writes to the next.
+
+Keep these directories outside `/tmp`, session directories and `agentDir`.
+
 ## Load extensions
 
 Pi package sources install their dependencies inside Pi's agent directory:

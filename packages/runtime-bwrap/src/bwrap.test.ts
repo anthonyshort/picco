@@ -11,7 +11,13 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { buildBwrapArgs, buildSessionArgs, buildSpawnEnv, writeSessionConfig } from "./bwrap.js";
+import {
+  buildBwrapArgs,
+  buildSessionArgs,
+  buildSpawnEnv,
+  bwrap,
+  writeSessionConfig,
+} from "./bwrap.js";
 import type { SpawnRequest } from "@picco-agent/core";
 
 const cwd = "/workspace/sessions/telegram/42";
@@ -550,5 +556,92 @@ describe("writeSessionConfig", () => {
     expect(JSON.parse(readFileSync(path.join(dir, ".picco/bridge.json"), "utf-8")).token).toBe(
       "sk-secret",
     );
+  });
+});
+
+describe("bwrap sessionAgentDir", () => {
+  const roots: string[] = [];
+
+  afterEach(() => {
+    for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  });
+
+  /**
+   * A shared profile, a session directory and a session profile side by side.
+   */
+  function layout() {
+    const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "session-profile-")));
+    roots.push(root);
+    const dirs = {
+      agentDir: path.join(root, "shared"),
+      session: path.join(root, "session"),
+      profile: path.join(root, "profile"),
+      linked: path.join(root, "linked"),
+    };
+    for (const dir of Object.values(dirs)) mkdirSync(dir);
+    writeFileSync(path.join(dirs.linked, "settings.json"), "{}");
+    symlinkSync(path.join(dirs.linked, "settings.json"), path.join(dirs.agentDir, "settings.json"));
+    return dirs;
+  }
+
+  function request(sessionCwd: string, overrides: Partial<SpawnRequest> = {}): SpawnRequest {
+    return {
+      ref: { source: "test", key: "profile" },
+      cwd: sessionCwd,
+      pi: {},
+      env: {},
+      bridge: { url: "http://localhost/call", token: "" },
+      ...overrides,
+    };
+  }
+
+  it("requires agentDir", () => {
+    expect(() => bwrap({ sessionAgentDir: { shared: [], create: () => "/x" } })).toThrow(
+      "requires agentDir",
+    );
+  });
+
+  it.each(["", ".", "..", "a/b", "/etc"])("rejects the shared entry name %j", (name) => {
+    const { agentDir } = layout();
+    expect(() =>
+      bwrap({ agentDir, sessionAgentDir: { shared: [name], create: () => "/x" } }),
+    ).toThrow("single file or directory name");
+  });
+
+  it("rejects a profile that overlaps the shared one", async () => {
+    const { agentDir, session } = layout();
+    const runtime = bwrap({ agentDir, sessionAgentDir: { shared: [], create: () => agentDir } });
+    await expect(runtime.spawn(request(session))).rejects.toThrow("separate from the shared");
+  });
+
+  it.each(["agentDir", "linked"] as const)(
+    "rejects writable mounts reaching the %s directory",
+    async (reached) => {
+      const dirs = layout();
+      const sessionAgentDir = { shared: ["settings.json"], create: () => dirs.profile };
+      const options = { agentDir: dirs.agentDir, sessionAgentDir };
+      const mount = { source: dirs[reached], target: "/data", mode: "rw" as const };
+      for (const spawn of [
+        bwrap({ ...options, mounts: [mount] }).spawn(request(dirs.session)),
+        bwrap(options).spawn(request(dirs.session, { mounts: [mount] })),
+        bwrap(options).spawn(request(dirs.session, { sessionDir: dirs[reached] })),
+        bwrap({ ...options, mounts: [mount] }).exec({
+          cwd: dirs.session,
+          command: "true",
+          timeoutMs: 1000,
+        }),
+      ])
+        await expect(spawn).rejects.toThrow("would expose the shared agentDir");
+    },
+  );
+
+  it("rejects a link left where a shared entry is mounted", async () => {
+    const { agentDir, session, profile, linked } = layout();
+    symlinkSync(linked, path.join(profile, "settings.json"));
+    const runtime = bwrap({
+      agentDir,
+      sessionAgentDir: { shared: ["settings.json"], create: () => profile },
+    });
+    await expect(runtime.spawn(request(session))).rejects.toThrow("must not be a symlink");
   });
 });
