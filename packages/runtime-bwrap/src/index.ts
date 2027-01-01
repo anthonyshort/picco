@@ -6,4 +6,4 @@
  * `buildBwrapArgs` is exported for advanced callers that build a jail directly (e.g. a startup probe).
  */
 export { bwrap, buildBwrapArgs } from "./bwrap.js";
-export type { BwrapOptions, MountEntry } from "./bwrap.js";
+export type { BwrapOptions, MountEntry, SessionAgentDir } from "./bwrap.js";
