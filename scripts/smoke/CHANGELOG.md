@@ -1,5 +1,12 @@
 # smoke-tests
 
+## 0.1.20
+
+### Patch Changes
+
+- Updated dependencies [e63921b]
+  - @picco-agent/runtime-bwrap@0.6.0
+
 ## 0.1.19
 
 ### Patch Changes
